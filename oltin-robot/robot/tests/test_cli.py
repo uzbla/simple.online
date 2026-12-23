@@ -204,6 +204,9 @@ def test_tayyorla_haqiqiy_hisobda_sinov_savdosini_taklif_qilmaydi(k, startup):
 def test_tayyorla_bozor_yopiq_bolsa_sinov_savdosini_taklif_qilmaydi(k, startup):
     odam = Odam(k, ("o'zi ochilsinmi", "y"))
     assert k.buyruq("tayyorla", ask=odam, clock=lambda: utc(2026, 1, 17, 10)) == 0 and odam.javoblar == []  # shanba
+    k.mt5.symbol_info_tick = lambda name, t=k.mt5.symbol_info_tick("XAUUSDm"): t  # ish kuni, lekin yangi narx yo'q
+    odam = Odam(k, ("o'zi ochilsinmi", "y"))
+    assert k.buyruq("tayyorla", ask=odam) == 0 and odam.javoblar == [] and "Yangi narx kelmadi" in k.matn
 
 
 def test_avtomatik_ochilish_fayli_windows_tushunadigan_holda(tmp_path, startup):

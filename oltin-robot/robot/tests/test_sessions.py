@@ -110,12 +110,13 @@ def test_yozda_hammasi_bir_soat_oldin():
 
 
 def test_tanaffusda_va_dam_olish_kunida_keyingi_savdo_kuni():
-    assert kun(2026, 1, 14, 22, 30)["from"] == utc(2026, 1, 14, 23)  # tanaffus ichida: ertangi kun
-    for t in ((2026, 1, 16, 22, 5), (2026, 1, 17, 12), (2026, 1, 18, 12)):  # juma kechqurun, shanba, yakshanba
-        assert (kun(*t)["from"], kun(*t)["to"]) == (utc(2026, 1, 18, 23), utc(2026, 1, 19, 22))
+    assert kun(2026, 1, 14, 22)["from"] == kun(2026, 1, 14, 22, 30)["from"] == utc(2026, 1, 14, 23)  # tanaffus: ertangi kun
+    for t in ((2026, 1, 9, 22, 5), (2026, 1, 10, 12), (2026, 1, 11, 12)):  # juma kechqurun, shanba, yakshanba
+        assert (kun(*t)["from"], kun(*t)["to"]) == (utc(2026, 1, 11, 23), utc(2026, 1, 12, 22))
 
 
-@pytest.mark.parametrize("bosh", [utc(2026, 1, 12, 0), utc(2026, 7, 13, 0), utc(2026, 3, 8, 0), utc(2026, 3, 27, 0)])
+@pytest.mark.parametrize("bosh", [utc(2026, 1, 12), utc(2026, 7, 13), utc(2026, 3, 8), utc(2026, 3, 27),
+                                  utc(2026, 1, 18), utc(2026, 11, 23), utc(2026, 12, 21), utc(2026, 12, 28)])
 def test_kun_rejasi_savdo_qoidalariga_mos(bosh):
     """Paneldagi chiziq robotning haqiqiy qoidalaridan farq qilmasin: har 5 daqiqada solishtiriladi."""
     for t in range(bosh, bosh + 7 * 86400, 300):

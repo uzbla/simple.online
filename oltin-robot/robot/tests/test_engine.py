@@ -179,8 +179,9 @@ def test_nishon_juda_yaqin_bolsa_kirmaydi():
     assert journal(e) == [] and "nishon" in log_text(e).lower()
 
 
-@pytest.mark.parametrize("vaqt", [utc(2026, 1, 14, 21, 25), utc(2026, 1, 16, 18, 0)])
-def test_tanaffus_oldidan_va_juma_kechqurun_kirmaydi(vaqt):
+@pytest.mark.parametrize("vaqt", [utc(2026, 1, 14, 21, 25), utc(2026, 1, 16, 18, 0), utc(2026, 12, 24, 14, 30),
+                                  utc(2026, 12, 31, 18, 0), utc(2026, 12, 25, 12)])
+def test_tanaffus_juma_kechqurun_va_bayram_oldidan_kirmaydi(vaqt):
     assert journal(urinish(vaqt=vaqt)) == []
 
 
@@ -269,6 +270,19 @@ def test_kunlik_savdo_juma_yopiladi_h4_esa_qoladi():
     e = play(make_engine(b, *s)[0])
     holat = {t["sid"]: t for t in journal(e)}
     assert holat[1]["state"] == "yopildi" and "juma" in holat[1]["reason"].lower()
+    assert holat[12]["state"] == "ochiq"
+
+
+@pytest.mark.parametrize("bosh, yopilish", [
+    (utc(2026, 12, 24, 10), utc(2026, 12, 24, 17, 30)),  # Rojdestvo oldidan bozor erta yopiladi
+    (utc(2026, 12, 31, 14), utc(2026, 12, 31, 21, 30)),
+    (utc(2026, 4, 2, 13), utc(2026, 4, 2, 20, 30))])  # ertasi Good Friday
+def test_kunlik_savdo_bayramdan_oldin_yopiladi_h4_esa_qoladi(bosh, yopilish):
+    """Aks holda savdo uch kun yopiq turadigan bozorda qoladi, narx SL dan sakrab ochilishi mumkin."""
+    b = m5_bars(bosh, qator((3600, 95)))
+    s = [one_signal(b, 2, key="1:H1", sl=3590, tp_r=5), one_signal(b, 2, key="12:H4", sl=3590)]
+    holat = {t["sid"]: t for t in journal(play(make_engine(b, *s)[0]))}
+    assert (holat[1]["state"], holat[1]["closed"]) == ("yopildi", yopilish) and "Bayram" in holat[1]["reason"]
     assert holat[12]["state"] == "ochiq"
 
 

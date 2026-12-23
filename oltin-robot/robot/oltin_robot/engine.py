@@ -18,11 +18,11 @@ from .bars import TF_SEC
 from .brokers.base import MAGIC, BrokerError
 from .catalog import STRATEGIES
 from .risk import RiskBook, lot_size, min_balance
-from .sessions import entry_block, is_friday_close, open_seconds
+from .sessions import entry_block, last_call, open_seconds
 from .settings import Settings
 from .signals import Idea
 
-INTRADAY = {"M5", "M15", "M30", "H1"}  # juma yopilishidan oldin yopiladi
+INTRADAY = {"M5", "M15", "M30", "H1"}  # hafta oxiri va bayramdan oldin yopiladi
 MIN_TARGET_R = 0.8  # narx bilan berilgan nishon riskdan juda yaqin bo'lmasin
 MIN_FIRST_R = 0.5
 LOST_AFTER = 30  # shuncha qadamda natijasi topilmasa, savdo jurnalda belgilab yopiladi
@@ -271,8 +271,8 @@ class Engine:
                     self._cancel(t, "Strategiya o'chirilgan")
             elif t.close_at is not None and now >= t.close_at:
                 self._close(t, "Savdo vaqti tugadi")
-            elif t.tf in INTRADAY and is_friday_close(now):
-                self._close(t, "Juma yopilishi")
+            elif t.tf in INTRADAY and (why := last_call(now)):
+                self._close(t, why)
             elif self._bare & {x.ticket for x in t.legs}:
                 self._restore_sl(t)
             else:

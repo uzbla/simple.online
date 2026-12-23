@@ -7,15 +7,21 @@ from __future__ import annotations
 import numpy as np
 
 from oltin_robot.bars import Bars, Market, resample
-from oltin_robot.sessions import NEW_YORK, local_minute, market_open
+from oltin_robot.sessions import BREAK_START, NEW_YORK, _session, local_minute
 
 START = 1_672_531_200  # 2023-01-01 UTC
+
+
+def hafta_jadvali(t):
+    """Bozor ochiq vaqtlar, bayramlarsiz: bayramlar ro'yxati o'zgarsa ham sun'iy narxlar o'zgarmasin."""
+    day, minute = _session(t)
+    return ((day + 3) % 7 < 5) & (minute < BREAK_START)
 
 
 def make_m5(days: int, seed: int = 1, start: int = START, price: float = 2000.0) -> Bars:
     rng = np.random.default_rng(seed)
     t = np.arange(start, start + days * 86400, 300, dtype=np.int64)
-    t = t[market_open(t)]
+    t = t[hafta_jadvali(t)]
     n = len(t)
     minute = local_minute(t, NEW_YORK)
     busy = np.where((minute >= 180) & (minute < 720), 1.5, 0.75)  # London va Nyu-York faolroq

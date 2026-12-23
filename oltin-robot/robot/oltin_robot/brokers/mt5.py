@@ -6,6 +6,7 @@ ulanadi. Login va parol so'ralmaydi: MT5 da qaysi hisob ochiq bo'lsa, o'sha ishl
 from __future__ import annotations
 
 import math
+import re
 import time
 from collections import deque
 
@@ -46,7 +47,7 @@ VOTES = 3  # server vaqti farqini qabul qilish uchun ketma-ket nechta tik mos ke
 
 OTHER_ACCOUNT = ("MT5 da boshqa hisob ochilgan, robot xavfsizlik uchun savdo qilmayapti. Oldingi hisobga qayting yoki "
                  "yangi hisobda ishlash uchun robotni yopib qayta oching.")
-NO_PRICE = 10021
+NO_PRICE, MARKET_CLOSED = 10021, 10018
 NO_TERMINAL = ("MT5 dasturiga ulanib bo'lmadi. MT5 ni oching va hisobingizga kiring. MT5 ochiq bo'lsa ham ulanmasa, "
                "sozlama.ini dagi yol qatoriga terminal64.exe ning to'liq yo'lini yozing.")
 IPC_TIMEOUT = -10005
@@ -111,7 +112,8 @@ class MT5Broker:
         if self.wanted:
             names = [s.name for s in found if s.name.lower() == self.wanted.lower()]
         else:
-            fit = [s for s in found if s.name.upper().startswith("XAUUSD")]
+            # XAUUSD247 kabi raqamlilari boshqa mahsulot: narxi, spredi va savdo vaqti o'zgacha
+            fit = [s for s in found if re.fullmatch(r"XAUUSD\D*", s.name.upper())]
             names = [s.name for s in sorted(fit, key=lambda s: (not s.visible, len(s.name)))]
         if not names:
             raise SetupError(f"MT5 da {self.wanted or 'XAUUSD (oltin)'} topilmadi. Market Watch oynasida o'ng tugma > "

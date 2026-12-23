@@ -19,6 +19,7 @@ from .brokers.base import Symbol
 from .brokers.sim import SimBroker
 from .engine import Engine, tolerance
 from .risk import min_balance
+from .sessions import market_open
 from .settings import Settings
 from .signals import build
 from .store import MemoryStore
@@ -127,14 +128,18 @@ def _symbol(meta: dict) -> Symbol:
 
 
 def _wake_up(bars: Bars, sets: dict) -> np.ndarray:
-    """Ochiq savdo yo'q paytda qaralishi kerak bo'lgan shamlar: signal va undan keyingi bir necha sham."""
+    """Ochiq savdo yo'q paytda qaralishi kerak bo'lgan shamlar: signal va undan keyingi bir necha sham.
+
+    Taqvimda bozor yopiq paytdagi shamlar sanalmaydi, dvigatel ham ularni signalning yoshiga qo'shmaydi.
+    """
+    ready = np.flatnonzero(market_open(bars.end))
     marks = []
     for sides in sets.values():
         for s in sides.values():
-            first = np.searchsorted(bars.end, s.end[s.signal], side="left")
+            first = np.searchsorted(bars.end[ready], s.end[s.signal], side="left")
             marks += [first + k for k in range(tolerance(s.tf) // TF_SEC["M5"] + 2)]
     found = np.unique(np.concatenate(marks)) if marks else np.array([], int)
-    return found[found < len(bars)]
+    return ready[found[found < len(ready)]]
 
 
 def run(market: Market, keys, settings: Settings, *, costs: Costs = Costs(), balance: float = 10_000.0,

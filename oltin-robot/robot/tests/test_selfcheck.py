@@ -1,8 +1,10 @@
+from types import SimpleNamespace as NS
+
 from soxta_mt5 import SoxtaMT5
 
 from oltin_robot.bars import Market, resample
 from oltin_robot.config import Config
-from oltin_robot.selfcheck import Checklist, check_mt5, trial_trade
+from oltin_robot.selfcheck import Checklist, check_mt5, trading_now, trial_trade
 from yasash import m5_bars, utc
 
 T = utc(2026, 1, 14, 10)
@@ -64,6 +66,30 @@ def test_sinov_savdosi_yarim_yolda_xato_bersa_ham_yopiladi():
 
     m, log, matn = tekshir(buz, savdo=True)
     assert log.failed == 1 and m.sim.positions() == [] and m.sim.orders() == []
+
+
+def narx_qotgan(m):
+    """Bozor yopiq: oxirgi narx o'zgarmaydi."""
+    m.symbol_info_tick = lambda name, t=m.symbol_info_tick("XAUUSDm"): t
+
+
+def test_bozor_kutilmaganda_yopiq_bolsa_sinov_savdosi_xato_emas():
+    """Jadval bo'yicha ochiq, lekin narx yurmayapti yoki broker «bozor yopiq» deyapti: tuzatadigan narsa yo'q."""
+    for buz in (narx_qotgan, lambda m: setattr(m, "next_codes", [10018])):
+        m, log, matn = tekshir(buz, savdo=True)
+        assert log.failed == 0 and "[DIQQAT]  Bozor yopiq, sinov savdosini bozor ochilganda qiling" in matn
+        assert m.sim.positions() == [] and "Savdo ochildi" not in matn
+
+
+def test_sinov_ortasida_bozor_yopilsa_ochiq_qolgan_savdo_aytiladi():
+    m, log, matn = tekshir(lambda m: setattr(m, "next_codes", [10009, 10018, 10018]), savdo=True)
+    (qolgan,) = m.sim.positions()
+    assert log.failed == 1 and f"[XATO]    #{qolgan.ticket} yopilmadi, MT5 da qo'lda yoping" in matn
+
+
+def test_savdo_vaqti_jadval_va_yuryotgan_narxdan_bilinadi():
+    holat = {(narx, t): trading_now(NS(synced=narx, now=lambda t=t: t)) for narx in (True, False) for t in (T, T + 12 * 3600)}
+    assert [k for k, ochiq in holat.items() if ochiq] == [(True, T)]  # 22:00 UTC da kunlik tanaffus
 
 
 def test_haqiqiy_hisobda_sinov_savdosi_yoq():

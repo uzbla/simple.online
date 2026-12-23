@@ -5,7 +5,7 @@ import time
 
 from .brokers import mt5 as api
 from .brokers.base import MAGIC, BrokerError
-from .brokers.mt5 import MT5Broker, SetupError
+from .brokers.mt5 import MARKET_CLOSED, MT5Broker, SetupError
 from .config import Config
 from .sessions import market_open
 
@@ -84,13 +84,19 @@ def _check_bars(mt5, broker: MT5Broker, log: Checklist) -> None:
                  "Charts > Max bars in chart ni Unlimited qiling va MT5 ni qayta oching")
 
 
+def trading_now(broker: MT5Broker) -> bool:
+    """Jadval bo'yicha bozor ochiq va narx haqiqatan yuryapti."""
+    return broker.synced and market_open(broker.now())
+
+
 def trial_trade(broker: MT5Broker, log: Checklist, sleep=time.sleep) -> None:
     """Demo hisobda eng kichik lot bilan hamma amalni bir marta bajarib ko'radi va izini tozalaydi."""
     if not broker.account().demo:
         log.fail("Sinov savdosi faqat demo hisobda qilinadi")
         return
-    if not market_open(broker.now()):
-        log.warn("Bozor yopiq, sinov savdosini bozor ochilganda qiling")
+    closed = "Bozor yopiq, sinov savdosini bozor ochilganda qiling"
+    if not trading_now(broker):
+        log.warn(closed)
         return
     lot, tick = broker.symbol.vol_min, broker.tick()
     far = max(20.0, 50 * tick.spread, 3 * broker.symbol.stops)
@@ -107,7 +113,10 @@ def trial_trade(broker: MT5Broker, log: Checklist, sleep=time.sleep) -> None:
         order = None
         log.ok("Kutuvchi order bekor qilindi")
     except BrokerError as e:
-        log.fail(f"Sinov savdosi: {e}")
+        if e.code == MARKET_CLOSED:
+            log.warn(closed)
+        else:
+            log.fail(f"Sinov savdosi: {e}")
     finally:
         for undo, target in ((broker.cancel, order), (broker.close, ticket)):
             if target is None:

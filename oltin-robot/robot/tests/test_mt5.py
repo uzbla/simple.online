@@ -33,6 +33,23 @@ def test_belgini_ozi_topadi():
     assert a.demo and a.balance == 10_000 and a.server == "Exness-MT5Trial"
 
 
+@pytest.mark.parametrize("ozi", ["XAUUSD", "XAUUSDm", "XAUUSDc", "XAUUSD.r"])  # hisob turiga qarab nomi boshqacha
+def test_xauusd247_boshqa_mahsulot(ozi):
+    """Exness'da haftasiga 7 kun yuradigan XAUUSD247 ham bor: narxi, spredi va savdo vaqti boshqa."""
+    boshqa = NS(name="XAUUSD247m", trade_mode=4, visible=True)
+    b, m = ulagich(connect=False, name=ozi)
+    m.others.append(boshqa)
+    m.symbol.visible = False  # Market Watch da faqat XAUUSD247 turgan bo'lsa ham
+    b.connect()
+    assert b.symbol.name == ozi
+    b, m = ulagich(connect=False)
+    m.others.append(boshqa)
+    m.symbol = None
+    with pytest.raises(SetupError) as e:
+        b.connect()
+    assert "XAUUSD (oltin) topilmadi" in str(e.value)
+
+
 @pytest.mark.parametrize("buz, matn", [
     (lambda m: setattr(m, "opens", False), "MT5 dasturi"),
     (lambda m: setattr(m, "logged_in", False), "hisob"),

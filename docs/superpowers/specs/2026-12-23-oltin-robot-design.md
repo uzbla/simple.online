@@ -61,7 +61,10 @@ ko'ra bu yo'l tanlanmadi:
 - Jami ochiq risk 2%, bir tomonga ko'pi bilan 2 savdo, hajm balansning 10 barobarigacha.
 - Balans cho'qqidan 10% tushsa va 24-dekabr - 2-yanvarda risk ikki barobar kam.
 - Spred SL ning 10% idan katta bo'lsa, muhim yangilik atrofida (30 daqiqa oldin
-  va keyin), kunlik tanaffus atrofida va juma kechqurun yangi savdo yo'q.
+  va keyin), kunlik tanaffus atrofida va uzun yopilishdan (hafta oxiri, bayram) 4 soat
+  oldin yangi savdo yo'q. M5-H1 savdolari yopilishga yarim soat qolganda yopiladi.
+- Bayramlar CME jadvali bo'yicha hisoblanadi: 3 kun yopiq, 9 kun erta tugaydi. Erta
+  tugash 13:00 (Nyu-York) deb olinadi, 2026-yil jadvalidagi eng ertasi shu.
 - Martingale, setka, zarardagi pozitsiyaga qo'shish yo'q.
 
 **Test (3-qism, 16-band)**

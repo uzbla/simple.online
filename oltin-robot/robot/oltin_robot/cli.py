@@ -25,8 +25,7 @@ from .link import Link, LinkError
 from .news import Calendar, download
 from .panel import PanelSync
 from .runner import Runner
-from .selfcheck import Checklist, check_mt5, trial_trade
-from .sessions import market_open
+from .selfcheck import Checklist, check_mt5, trading_now, trial_trade
 from .settings import Settings
 from .store import Store
 from .tester import Tester
@@ -300,7 +299,7 @@ def _ready(path: Path, mt5, ask, *, out, sleep, clock, fetch) -> bool:
         broker = check(Config.load(path), mt5, False, out=out, sleep=sleep, clock=clock, fetch=fetch)
         if broker is None:
             return False
-        if broker.account().demo and market_open(broker.now()) and _yes(
+        if broker.account().demo and trading_now(broker) and _yes(
                 ask, "Demo hisobda 0.01 lotlik sinov savdosi ham qilinsinmi? U darhol yopiladi."):
             trial_trade(broker, log, sleep)
     except (SetupError, BrokerError) as e:

@@ -134,6 +134,7 @@ Hammasi **Sozlama** bo'limida o'zgaradi, lekin qo'llanmadagi chegaradan oshmaydi
 | Zarar limiti | kuniga 3%, haftasiga 6%, oyiga 10% |
 | Ketma-ket zarar | 3 tadan keyin shu kuni yangi savdo yo'q |
 | Muhim dollar yangiligi | 30 daqiqa oldin va keyin yangi savdo yo'q |
+| Hafta oxiri va bayram | bozor yopilishiga 4 soat qolganda yangi savdo to'xtaydi (bu qoida o'zgarmaydi) |
 | Spred | SL ning 10% idan katta bo'lsa, savdo ochilmaydi |
 
 SL har doim brokerning o'zida turadi: kompyuter o'chib qolsa ham savdo himoyasiz qolmaydi. Lekin robot yoqilmaguncha SL
@@ -176,7 +177,11 @@ Robotning ichki xatolari `robot.log` faylida turadi.
 
 - 10 000 $ balans va 0.5% riskda H4 va D1 dagi ko'p signallar o'tkazib yuboriladi: SL uzoq bo'lgani uchun 0.01 lot ham riskdan
   oshib ketadi. Balans yetmasa, test natijasida kamida qancha kerakligi yoziladi.
-- M5, M15, M30 va H1 dagi savdolar juma kuni yopiladi. H4 va D1 dagilar hafta oxirida ham ochiq qolishi mumkin.
+- M5, M15, M30 va H1 dagi savdolar hafta oxiri va bayramdan oldin yopiladi. H4 va D1 dagilar ochiq qolishi mumkin.
+- Rojdestvo, Yangi yil va Good Friday'da oltin bozori yopiq, AQSH bayramlarida erta yopiladi. Robot bu kunlarni biladi va
+  shubhali soatlarda savdo qilmaydi. Aniq vaqtlar [Exness jadvalida](https://get.exness.help/hc/en-us/articles/17923046759836-Holiday-trading-hours).
+- Exness'da haftasiga 7 kun yuradigan [XAUUSD247](https://www.exness.com/commodities/xauusd247/) ham bor. Bu boshqa mahsulot,
+  robot faqat oddiy XAUUSD ni tanlaydi.
 - Uzoqroq tarixda sinash uchun MT5 da Tools > Options > Charts > Max bars in chart ni Unlimited qiling.
 - Yangiliklar taqvimi norasmiy bepul manbadan olinadi. U ishlamasa, robot yangilik odatda chiqadigan soatlarda savdo
   ochmaydi. Tarixdagi testda yangilik filtri yo'q.

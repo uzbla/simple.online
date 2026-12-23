@@ -5,7 +5,7 @@ qo'llanmadagi "qishda / yozda" jadvali o'zi chiqadi.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
@@ -16,9 +16,10 @@ LONDON = "Europe/London"
 NEW_YORK = "America/New_York"
 
 BREAK_START, BREAK_END = 17 * 60, 18 * 60  # kunlik tanaffus, Nyu-York vaqti
-BREAK_MARGIN = 30  # tanaffus atrofida spred kengayadi
-FRIDAY_LAST_ENTRY = 13 * 60
-DAY_CLOSE = 16 * 60 + 30
+DAY_START = BREAK_END - 24 * 60  # savdo kuni kecha kechqurun ochiladi
+BREAK_MARGIN = 30  # tanaffus atrofida spred kengayadi, kunlik savdolar ham shuncha oldin yopiladi
+HOLIDAY_CLOSE = 13 * 60  # AQSH bayramlarida bozor 13:00 dan 14:45 gacha yopilib bo'ladi, eng ertasi olinadi
+LONG_MARGIN = 4 * 60  # hafta oxiri va bayram oldidan shuncha vaqt yangi savdo ochilmaydi
 SESSION = (8 * 60, 17 * 60)  # London va Nyu-York ish vaqti, o'z soati bilan
 
 
@@ -28,12 +29,17 @@ def _offset(day: int, tz: str) -> int:
     return int(noon.utcoffset().total_seconds())
 
 
+def _by_day(day, f):
+    """Kunga bog'liq qiymat. Son ham, massiv ham bo'ladi."""
+    if np.ndim(day) == 0:
+        return f(int(day))
+    days, inv = np.unique(day, return_inverse=True)
+    return np.array([f(int(d)) for d in days], dtype=np.int64)[inv]
+
+
 def offsets(t, tz: str):
     """UTC dan farq, soniyada."""
-    if np.ndim(t) == 0:
-        return _offset(int(t) // DAY, tz)
-    days, inv = np.unique(np.asarray(t) // DAY, return_inverse=True)
-    return np.array([_offset(int(d), tz) for d in days], dtype=np.int64)[inv]
+    return _by_day(t // DAY, lambda day: _offset(day, tz))
 
 
 def local_minute(t, tz: str):
@@ -60,40 +66,96 @@ def us_data(t):
     return _at_local(t, NEW_YORK, 8 * 60 + 30)
 
 
-def _ny_clock(t):
+# --- savdo kunlari ----------------------------------------------------------------------
+
+
+def _easter(year: int) -> date:
+    """Pasxa yakshanbasi (Meeus usuli)."""
+    a, b, c = year % 19, year // 100, year % 100
+    h = (19 * a + b - b // 4 - (b - (b + 8) // 25 + 1) // 3 + 15) % 30
+    k = (32 + 2 * (b % 4) + 2 * (c // 4) - h - c % 4) % 7
+    month, day = divmod(h + k - 7 * ((a + 11 * h + 22 * k) // 451) + 114, 31)
+    return date(year, month, day + 1)
+
+
+@lru_cache(maxsize=None)
+def _holidays(year: int) -> dict[date, int]:
+    """Oltin bozori erta yopiladigan yoki kun bo'yi yopiq (0) bayramlar, CME jadvali bo'yicha."""
+    def nth(month: int, weekday: int, n: int) -> date:
+        first = date(year, month, 1)
+        return first + timedelta((weekday - first.weekday()) % 7 + 7 * (n - 1))
+
+    def observed(month: int, day: int) -> date:
+        """Shanbaga tushgan bayram jumaga, yakshanbaga tushgani dushanbaga ko'chadi."""
+        d = date(year, month, day)
+        return d + timedelta({5: -1, 6: 1}.get(d.weekday(), 0))
+
+    thanksgiving = nth(11, 3, 4)
+    early = [nth(1, 0, 3), nth(2, 0, 3), nth(6, 0, 1) - timedelta(7), observed(6, 19), observed(7, 4), nth(9, 0, 1),
+             thanksgiving, thanksgiving + timedelta(1), date(year, 12, 24)]
+    # Yangi yil shanbaga tushsa, 31-dekabr oddiy kun bo'lib qoladi: u bu yerda, keyingi yil ro'yxatida, qidirilmaydi
+    closed = [observed(1, 1), _easter(year) - timedelta(2), observed(12, 25)]
+    return dict.fromkeys(early, HOLIDAY_CLOSE) | dict.fromkeys(closed, 0)
+
+
+@lru_cache(maxsize=None)
+def _close(day: int) -> int:
+    """Shu savdo kuni bozor yopiladigan daqiqa, Nyu-York vaqti. Kun bo'yi yopiq bo'lsa 0."""
+    d = date(1970, 1, 1) + timedelta(int(day))
+    return 0 if d.weekday() >= 5 else _holidays(d.year).get(d, BREAK_START)
+
+
+def _weekday(day):
+    return (day + 3) % 7  # dushanba = 0
+
+
+def _session(t):
+    """Savdo kuni va undagi daqiqa, Nyu-York vaqti. Kun kecha 18:00 da ochiladi, o'sha kechki daqiqalar manfiy."""
     local = t + offsets(t, NEW_YORK)
-    weekday = (local // DAY + 3) % 7  # dushanba = 0
-    return weekday, local % DAY // 60
+    day = local // DAY + (local % DAY // 60 >= BREAK_END)
+    return day, (local - day * DAY) // 60
+
+
+def _ending(day: int) -> tuple[int, str, str]:
+    """Savdo kunining oxiri: qaysi daqiqadan yangi savdo ochilmaydi, nega, va panelda qanday yoziladi."""
+    close, long = _close(day), not _close(day + 1)
+    start = close - (LONG_MARGIN if long else BREAK_MARGIN)
+    if close < BREAK_START:
+        return start, "bayram, bozor erta yopiladi", "Bayram, bozor erta yopiladi"
+    if not long:
+        return start, "kunlik tanaffus yaqin, spred keng", "Tanaffus oldidan spred keng"
+    if _weekday(day) == 4:
+        return start, "juma kechqurun, hafta oxiri gepi xavfi", "Hafta oxiri oldidan"
+    return start, "ertaga bayram, bozor uzoq yopiladi", "Bayram oldidan"
 
 
 def usual_news(t: int) -> list[int]:
     """Dollar xabarlari odatda chiqadigan vaqtlar: har ish kuni 08:30, chorshanba yana 14:00 (FOMC), Nyu-York."""
-    weekday = _ny_clock(t)[0]
+    weekday = _weekday((t + offsets(t, NEW_YORK)) // DAY)
     return ([us_data(t)] if weekday < 5 else []) + ([_at_local(t, NEW_YORK, 14 * 60)] if weekday == 2 else [])
 
 
 def market_open(t):
     """Oltin savdosi ochiqmi. Son ham, massiv ham bo'ladi."""
-    wd, minute = _ny_clock(t)
-    closed = (
-        (wd == 5)
-        | ((wd == 4) & (minute >= BREAK_START))
-        | ((wd == 6) & (minute < BREAK_END))
-        | ((wd <= 3) & (minute >= BREAK_START) & (minute < BREAK_END))
-    )
-    return ~closed if np.ndim(t) else not closed
+    day, minute = _session(t)
+    close = _by_day(day, _close)
+    ready = (close > 0) & (minute < close)
+    return ready if np.ndim(t) else bool(ready)
 
 
 def entry_block(t: int) -> str | None:
     """Yangi savdo ochib bo'lmaydigan vaqt bo'lsa, sababini qaytaradi."""
-    wd, minute = _ny_clock(t)
+    day, minute = _session(t)
+    close = _close(day)
     if not market_open(t):
-        return "kunlik tanaffus" if wd <= 3 else "bozor yopiq"
-    if BREAK_START - BREAK_MARGIN <= minute < BREAK_START or BREAK_END <= minute < BREAK_END + BREAK_MARGIN:
+        if close == BREAK_START and _close(day + 1):
+            return "kunlik tanaffus"
+        closed = day + (close == BREAK_START)
+        return "bozor yopiq" if _weekday(closed) >= 5 else "bayram, bozor yopiq"
+    if minute < DAY_START + BREAK_MARGIN:
         return "kunlik tanaffus yaqin, spred keng"
-    if wd == 4 and minute >= FRIDAY_LAST_ENTRY:
-        return "juma kechqurun, hafta oxiri gepi xavfi"
-    return None
+    start, why, _ = _ending(day)
+    return why if minute >= start else None
 
 
 def open_seconds(a: int, b: int) -> int:
@@ -105,21 +167,20 @@ def open_seconds(a: int, b: int) -> int:
 
 
 def day_close(t: int) -> int:
-    """Kunlik savdolar yopiladigan payt: tanaffusdan yarim soat oldin."""
-    off = _offset(int(t) // DAY, NEW_YORK)
-    local = t + off
-    day, minute = local // DAY, local % DAY // 60
-    if minute >= BREAK_END:
+    """Kunlik savdolar yopiladigan payt: bozor yopilishidan yarim soat oldin."""
+    day = int(_session(t)[0])
+    while not _close(day):
         day += 1
-    while (day + 3) % 7 >= 5:
-        day += 1
-    return int(day * DAY + DAY_CLOSE * 60 - _offset(int(day), NEW_YORK))
+    return day * DAY + (_close(day) - BREAK_MARGIN) * 60 - _offset(day, NEW_YORK)
 
 
-def is_friday_close(t: int) -> bool:
-    """Juma yopilishidan oldingi oxirgi yarim soat."""
-    wd, minute = _ny_clock(t)
-    return bool(wd == 4 and DAY_CLOSE <= minute < BREAK_START)
+def last_call(t: int) -> str | None:
+    """Hafta oxiri yoki bayram oldidan bozor yopilishiga yarim soat qolgan bo'lsa, sababi."""
+    day, minute = _session(t)
+    close = _close(day)
+    if not close or _close(day + 1) or not close - BREAK_MARGIN <= minute < close:
+        return None
+    return "Juma yopilishi" if _weekday(day) == 4 else "Bayram oldidan yopildi"
 
 
 def low_liquidity(t: int) -> bool:
@@ -133,22 +194,21 @@ def day_plan(t: int) -> dict:
 
     Bozor yopiq bo'lsa, keyingi savdo kuni olinadi.
     """
-    local = int(t + offsets(t, NEW_YORK))
-    day = local // DAY + (local % DAY // 60 >= BREAK_START)
-    while (day + 3) % 7 >= 5:
+    day, minute = (int(x) for x in _session(t))
+    day += minute >= _close(day)
+    while not _close(day):
         day += 1
     at = lambda d, tz, minute: int(_at_local(d * DAY, tz, minute))
-    ny = lambda d, minute: at(d, NEW_YORK, minute)
-    start, end, london = ny(day - 1, BREAK_END), ny(day, BREAK_START), at(day, LONDON, SESSION[0])
-    friday = (day + 3) % 7 == 4
+    ny = lambda minute: at(day, NEW_YORK, minute)
+    start, end, london = at(day - 1, NEW_YORK, BREAK_END), ny(_close(day)), at(day, LONDON, SESSION[0])
+    last, _, why = _ending(day)
     return {
         "from": start, "to": end,
         "sessions": [{"name": "Osiyo", "from": start, "to": london},
                      {"name": "London", "from": london, "to": at(day, LONDON, SESSION[1])},
-                     {"name": "Nyu-York", "from": ny(day, SESSION[0]), "to": ny(day, SESSION[1])}],
+                     {"name": "Nyu-York", "from": ny(SESSION[0]), "to": min(ny(SESSION[1]), end)}],
         "quiet": [{"from": start, "to": start + BREAK_MARGIN * 60, "why": "Tanaffusdan keyin spred keng"},
-                  {"from": ny(day, FRIDAY_LAST_ENTRY if friday else BREAK_START - BREAK_MARGIN), "to": end,
-                   "why": "Hafta oxiri oldidan" if friday else "Tanaffus oldidan spred keng"}],
+                  {"from": ny(last), "to": end, "why": why}],
     }
 
 
