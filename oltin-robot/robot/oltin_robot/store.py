@@ -14,7 +14,8 @@ ACTIVE = ("yuborilmoqda", "kutmoqda", "ochiq")
 
 class Store:
     def __init__(self, path: str | Path = ":memory:", keep_events: int = 5000):
-        self.db = sqlite3.connect(str(path), isolation_level=None)
+        # Ulanish bir ipda ochilib, boshqasida ishlatilishi mumkin. Bir vaqtda uni faqat bitta ip ishlatadi.
+        self.db = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False)
         self.keep_events = keep_events
         self.db.executescript(
             """
@@ -63,6 +64,9 @@ class Store:
                               (int(time.time()) if ts is None else ts, level, text))
         if cur.lastrowid % 100 == 0:
             self.db.execute("DELETE FROM events WHERE id <= ?", (cur.lastrowid - self.keep_events,))
+
+    def last_event(self) -> int:
+        return self.db.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]
 
     def events_after(self, event_id: int, limit: int = 200) -> list[dict]:
         rows = self.db.execute("SELECT id, ts, level, text FROM events WHERE id > ? ORDER BY id LIMIT ?",

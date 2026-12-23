@@ -87,6 +87,17 @@ def test_saytni_bezovta_qilmaydi():
     assert y.soni == 2
 
 
+def test_kompyuter_soati_oldinga_ketib_qaytsa_taqvim_qotib_qolmaydi():
+    c, y = taqvim(now=utc(2026, 3, 1))
+    c.refresh(utc(2026, 1, 12, 1))
+    assert y.soni == 2
+
+
+def test_mintaqasi_yozilmagan_vaqtga_ishonilmaydi():
+    soat = [e | {"date": e["date"][:19]} for e in XOM]
+    assert not taqvim(json.dumps(soat))[0].ready(CPI)
+
+
 def test_qayta_yonganda_saqlangan_taqvimdan_foydalanadi():
     c, _ = taqvim()
     c2, y2 = taqvim(OSError(), now=utc(2026, 1, 12, 3), cache=json.loads(json.dumps(c.cache())))

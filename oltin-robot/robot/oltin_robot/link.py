@@ -126,9 +126,9 @@ class Link:
         return LinkError(str(answer.get("matn") or answer["xato"]))
 
     def _verified(self, answer: dict, n: str) -> dict:
-        """Javob haqiqatan panelniki va aynan shu so'rovga ekanini tekshiradi."""
+        """Javob haqiqatan panelniki va aynan shu so'rovga ekanini tekshiradi: imzoga so'rovning n belgisi ham kiradi."""
         d = answer.get("d")
-        if answer.get("n") == n and isinstance(d, str):
+        if isinstance(d, str):
             expected = self._sign("panel", answer.get("t"), n, d)
             if hmac.compare_digest(expected.encode(), str(answer.get("s")).encode()):
                 return json.loads(d)

@@ -2,6 +2,7 @@
 import shutil
 import time
 
+import numpy as np
 import pytest
 from panel_server import Brauzer, PanelServer
 from soxta_mt5 import SoxtaMT5
@@ -20,12 +21,18 @@ T = utc(2026, 1, 14, 10)
 
 
 class Muhit:
-    def __init__(self, tmp_path):
+    signallar = None
+
+    def __init__(self, tmp_path, bozor=None):
         self.server = PanelServer(tmp_path)
         self.egasi = Brauzer(self.server)
         self.egasi.install()
         self.kalit = self.egasi.get("api.php?q=sozlama_ini").text.split("kalit = ")[1][:64]
         self.db = tmp_path / "robot.db"
+        if bozor:
+            self.mt5 = SoxtaMT5(bozor)
+            self.yoq()
+            return
         narx = [3600.0] * 8 + [3600 + k for k in range(1, 13)] + [3612.0] * 200
         b = m5_bars(T, narx, spread=0.2)
         self.mt5 = SoxtaMT5(Market(b, resample(b, "H1")))
@@ -128,7 +135,8 @@ def test_panel_ochib_qolsa_robot_ishlayveradi_keyin_hammasi_yetib_boradi(m):
     assert m.egasi.holat()["trades"] == []
     m.sync.link.url = asl
     h = m.qadam(13)
-    assert len(h["trades"]) == 2 and any("aloqa" in e["text"].lower() for e in h["events"])
+    matn = [e["text"] for e in m.qadam(14)["events"]]
+    assert len(h["trades"]) == 2 and sum("aloqa yo'q" in x for x in matn) == 1 and sum("tiklandi" in x for x in matn) == 1
 
 
 def test_robot_qayta_yonsa_holatini_eslaydi(m):
@@ -140,7 +148,9 @@ def test_robot_qayta_yonsa_holatini_eslaydi(m):
     soni = len(m.mt5.sim.positions())
     m.sync.link.url = "http://127.0.0.1:9/robot.php"
     asl_url, m.server.url = m.server.url, "http://127.0.0.1:9"
+    jurnal = m.sync.journal
     m.yoq()  # panel ishlamayotgan paytda qayta yoqildi
+    assert m.sync.journal == jurnal  # aks holda paneldagi savdolar tarixi yo'qolgandek ko'rinadi
     assert m.robot.engine.running is True and m.robot.engine.settings.risk_pct == 0.3
     m.mt5.sim.advance(5)
     m.robot.cycle()
@@ -219,6 +229,50 @@ def test_boshqa_hisobga_otilsa_savdo_qilmaydi(m):
     assert "boshqa hisob" in h["status"]["reasons"][0]
 
 
+def test_boshqa_hisobda_yopish_buyrugi_bajarilmaydi(m):
+    """Boshqa hisobdagi savdolarga tegib bo'lmaydi, hatto «hammasini yop» bosilgan bo'lsa ham."""
+    m.egasi.do("yurish", on=True)
+    for i in range(4):
+        m.qadam(i)
+    soni = len(m.mt5.sim.positions())
+    m.mt5.account.login = 999
+    m.egasi.do("hammasini_yop")
+    m.qadam(4)
+    assert len(m.mt5.sim.positions()) == soni and m.buyruq()["state"] == "yuborildi"
+    m.mt5.account.login = 1234567  # o'z hisobiga qaytildi
+    m.qadam(5)
+    assert m.mt5.sim.positions() == [] and m.buyruq()["state"] == "bajarildi"
+
+
+def test_mt5_dasturi_yopilsa_uni_qayta_ochadi(m):
+    m.egasi.do("yurish", on=True)
+    for i in range(4):
+        m.qadam(i)
+    ulangan, asl = [False], m.mt5.account_info
+
+    def initialize(*a):
+        ulangan[0], m.mt5.error = True, (1, "Success")
+        return True
+
+    m.mt5.initialize, m.mt5.error = initialize, (-10004, "No IPC connection")
+    m.mt5.account_info = lambda: asl() if ulangan[0] else None
+    m.robot.cycle()
+    assert m.sync.status["state"] == "xato"
+    m.robot._checked = 0
+    assert m.qadam(5)["status"]["state"] == "ishlayapti" and ulangan[0]
+
+
+def test_internet_uzilsa_mt5_qayta_ochilmaydi(m):
+    """Terminal o'zi qayta ulanadi, uni yopib-ochish faqat vaqt oladi."""
+    m.qadam(0)
+    ochildi = []
+    m.mt5.initialize = lambda *a: ochildi.append(1) or True
+    m.mt5.terminal.connected = False
+    m.qadam(1)
+    m.qadam(2)
+    assert ochildi == []
+
+
 def test_kompyuter_soati_notogri_bolsa_yangi_savdo_yoq(m):
     m.egasi.do("yurish", on=True)
     m.qadam(0)
@@ -226,7 +280,7 @@ def test_kompyuter_soati_notogri_bolsa_yangi_savdo_yoq(m):
     m.sync.exchange_once()
     m.mt5.sim.advance(2)
     m.robot.cycle()
-    assert m.mt5.sim.positions() == [] and "soat" in m.robot.status["reasons"][0].lower()
+    assert m.mt5.sim.positions() == [] and "soat" in m.sync.status["reasons"][0].lower()
 
 
 def test_ichki_xato_robotni_toxtatmaydi(m):
@@ -323,6 +377,35 @@ def test_kop_savdo_va_hodisa_bolib_yuboriladi(m):
     assert m.server.db().execute("SELECT COUNT(*) FROM events WHERE text LIKE 'hodisa%'").fetchone()[0] == 450
 
 
+def test_kop_hisobot_va_javoblar_bir_martadan_yuboriladi(m):
+    m.qadam(0)
+    for k in range(25):
+        m.sync.add_report({"key": f"{k}:H1", "verdict": "kam"})
+    m.egasi.do("yurish", on=True)
+    m.egasi.do("hammasini_yop")
+    m.egasi.do("test_toxtat")
+    m.sync.exchange_once()
+    m.robot.cycle()
+    yuborilgan, asl = [], m.sync.link.exchange
+    m.sync.link.exchange = lambda data: yuborilgan.append(data) or asl(data)
+    for _ in range(5):
+        m.sync.exchange_once()
+    assert len(m.egasi.get("api.php?q=hisobot").json["reports"]) == 25
+    assert [len(d["reports"]) for d in yuborilgan][-1] == 0
+    assert [len(d["acks"]) for d in yuborilgan] == [2, 0, 0, 0, 0]
+    assert {c["state"] for c in m.egasi.holat()["commands"]} == {"bajarildi"}
+
+
+def test_holat_ozgarsa_panelga_darhol_aytadi(m):
+    m.qadam(0)
+    m.sync.wake.clear()
+    m.robot.cycle()
+    assert not m.sync.wake.is_set()  # o'zgarish yo'q, hostingni bekorga bezovta qilmaydi
+    m.mt5.terminal.connected, m.robot._checked = False, 0
+    m.robot.cycle()
+    assert m.sync.wake.is_set()
+
+
 def test_sozlama_ozgargani_jurnalga_yoziladi(m):
     m.qadam(0)
     m.egasi.do("sozlama", values={"risk_pct": 1.0, "news_filter": False})
@@ -330,6 +413,33 @@ def test_sozlama_ozgargani_jurnalga_yoziladi(m):
     h = m.qadam(1)
     matn = " | ".join(e["text"] for e in h["events"])
     assert "Bir savdodagi risk: 0.5 → 1" in matn and "yangilik" in matn.lower() and "ishga tushirildi" in matn
+
+
+def test_haqiqiy_strategiya_signalidan_paneldagi_savdogacha(tmp_path, market):
+    """Hech narsa almashtirilmagan: shamlar MT5 dan, signal qo'llanmadagi 28-strategiyadan, savdo panelda."""
+    from oltin_robot import backtest as bt
+    from oltin_robot.settings import Settings
+
+    boshi = 60_000
+    qism = Market(market.m5[boshi: boshi + 1500], market.h1[: int(np.searchsorted(market.h1.end, market.m5.t[boshi + 1500]))])
+    kutilgan = bt.run(qism, ["28:M15"], Settings(), costs=bt.Costs(slippage=0), real_lots=True).trades[0]
+    x = Muhit(tmp_path, qism)
+    try:
+        ochilish, yopilish = np.searchsorted(qism.m5.end, [kutilgan["opened"], kutilgan["closed"]])
+        x.qadam(int(ochilish) - 40)
+        assert x.egasi.do("sozlama", values={"strategies": ["28:M15"]}).status == 200
+        x.egasi.do("yurish", on=True)
+        for i in range(int(ochilish) - 40, int(yopilish) + 2):
+            x.mt5.sim.advance(i)
+            x.robot.cycle()
+            if i % 40 == 0:
+                x.sync.exchange_once()
+        h = x.qadam(int(yopilish) + 2)
+        t = next(t for t in h["trades"] if t["state"] == "yopildi")
+        assert all(t[k] == kutilgan[k] for k in ("sid", "tf", "side", "opened", "closed", "reason", "lots"))
+        assert x.server.php_errors() == ""
+    finally:
+        x.server.stop()
 
 
 # --- fondagi test ---------------------------------------------------------------------------

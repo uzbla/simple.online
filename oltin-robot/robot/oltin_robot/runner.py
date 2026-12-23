@@ -53,13 +53,13 @@ class Runner:
         past = store.get("commands", {})
         self._done: dict[str, list] = past["done"] if past.get("panel") == sync.link.fingerprint else {}
         self._pending: dict[int, dict] = {}
-        self.status: dict = {}
         self._checked = self._symbol_at = self._tried = float("-inf")
         self._problems: list[str] = []
         self._lost_trades = 0
         self._seen: dict = {"account": None, "price": None}
         self._told: str | None = None
         self._log("tizim", f"Robot ishga tushdi, versiya {VERSION}")
+        self.sync.status = self._describe([]) | {"state": "yoqilmoqda"}
 
     def _log(self, level: str, text: str) -> None:
         self.store.log(level, text, self.broker.now())
@@ -79,7 +79,9 @@ class Runner:
             trouble = [text]
         self._drop_old_commands()
         self._tell(trouble[0] if trouble else None)
-        self.status = self.sync.status = self._describe(trouble)
+        before, self.sync.status = self.sync.status["state"], self._describe(trouble)
+        if self.sync.status["state"] != before:
+            self.sync.wake.set()  # muhim o'zgarish panelga darhol yetsin
 
     def _work(self) -> list[str]:
         t, e = self.clock(), self.engine

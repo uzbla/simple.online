@@ -81,9 +81,9 @@ def test_http_xatolari(yolgon, kod, soz):
 
 
 def test_boshqa_manzilga_yonaltirsa_aytadi(yolgon):
-    yolgon["code"], yolgon["headers"] = 301, {"Location": "https://www.sayt.uz/robot/robot.php"}
+    yolgon["code"], yolgon["headers"] = 301, {"Location": "https://www.boshqa.example/robot/robot.php"}
     matn = xato(yolgon["link"])
-    assert "https://www.sayt.uz/robot" in matn and len(yolgon["sorovlar"]) == 1
+    assert "https://www.boshqa.example/robot" in matn and len(yolgon["sorovlar"]) == 1
 
 
 def test_javob_kechiksa_va_sayt_yoq_bolsa(yolgon):

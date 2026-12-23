@@ -4,10 +4,11 @@ sozlama.ini
 *.db-*
 *.sqlite*
 *.log
+*.log.*
 tarix/
-natija/
 __pycache__/
 .venv/
 hosting/data/*
 !hosting/data/.htaccess
 !hosting/data/index.html
+*.lock

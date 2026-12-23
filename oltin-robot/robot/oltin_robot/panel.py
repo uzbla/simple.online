@@ -69,8 +69,8 @@ class PanelSync:
 
     # --- aloqa ipi ------------------------------------------------------------------
 
-    def run(self) -> None:
-        while True:
+    def run(self, stopped: threading.Event) -> None:
+        while not stopped.is_set():
             try:
                 delay = self.exchange_once()
             except Exception as e:  # aloqa ipi jimgina o'lib qolmasin
@@ -79,6 +79,7 @@ class PanelSync:
                 delay = RETRY
             self.wake.wait(delay)
             self.wake.clear()
+        self.store.close()
 
     def exchange_once(self) -> float:
         """Bitta almashinuv. Keyingisigacha necha soniya kutishni qaytaradi."""
