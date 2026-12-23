@@ -345,6 +345,19 @@ def test_data_papkasiga_yozib_bolmasa_tushuntiradi(tmp_path):
     assert r.status == 500 and "data" in r.text and "ruxsat" in r.text
 
 
+def test_sinov_sorovi_hech_narsani_ozgartirmaydi(egasi, robot):
+    """`tekshir` buyrug'i kalit va soatni tekshiradi, lekin paneldagi holat robotniki bo'lib qoladi."""
+    robot.send(status={"state": "ishlayapti"}, trades=[[1, savdo(1)]])
+    oldin = egasi.holat()
+    boshqa = SoxtaRobot(egasi.server, robot.key, journal="yaroqsiz")
+    javob = boshqa.send(ping=True)
+    assert set(javob) == {"now"} and abs(javob["now"] - time.time()) < 5
+    keyin = egasi.holat()
+    assert (keyin["journal"], keyin["status"], keyin["seen"]) == (oldin["journal"], oldin["status"], oldin["seen"])
+    e = boshqa.envelope({"ping": True})
+    assert boshqa.post(e).status == 200 and boshqa.post(e).status == 409
+
+
 def test_bir_vaqtda_kop_sorov(server, egasi, robot):
     """Bir necha qurilmada panel ochiq va robot ulanib turgan payt: baza band bo'lib xato chiqmasin."""
     from concurrent.futures import ThreadPoolExecutor

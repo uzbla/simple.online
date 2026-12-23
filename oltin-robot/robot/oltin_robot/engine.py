@@ -122,6 +122,7 @@ class Engine:
         self.seen: dict[str, int] = store.get("seen", {})
         self.trades = [Trade.load(t) for t in store.active_trades()]
         self.halt = None
+        self.obstacle: str | None = None  # tashqi to'siq: AutoTrading o'chiq, narx kelmayapti va h.k.
         self.block: str | None = None  # hozir yangi savdo ochilmasligining sababi
         self.floating = 0.0
         self._noted: set[tuple] = set()
@@ -149,7 +150,7 @@ class Engine:
         self._save_risk()
 
     def _entry_block(self, now: int) -> str | None:
-        return entry_block(now) or (self.news.block(now, self.settings) if self.news else None)
+        return entry_block(now) or self.obstacle or (self.news.block(now, self.settings) if self.news else None)
 
     def _save_risk(self) -> None:
         state = self.book.state()

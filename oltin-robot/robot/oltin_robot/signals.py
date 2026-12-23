@@ -111,5 +111,7 @@ def _one_side(spec, market: Market, tf: str, side: int, regime: bool) -> Signals
 
 
 def build(market: Market, sid: int, tf: str, regime: bool = True) -> dict[int, Signals]:
+    if any(len(market.get(x)) == 0 for x in ("H4", "D1")):  # bitta to'liq kun ham yo'q: hisoblaydigan narsa yo'q
+        return {}
     spec = STRATEGIES[sid]
     return {side: _one_side(spec, market if side > 0 else market.mirror(), tf, side, regime) for side in spec.sides}

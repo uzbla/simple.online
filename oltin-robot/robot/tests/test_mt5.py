@@ -11,9 +11,9 @@ from yasash import m5_bars, utc
 T = utc(2026, 1, 14, 10)
 
 
-def ulagich(offset=0, clock_error=0, connect=True, n=60, **kw):
+def ulagich(offset=0, clock_error=0, connect=True, n=60, tur=SoxtaMT5, **kw):
     b = m5_bars(T, [3600.0] * n, spread=0.2)
-    soxta = SoxtaMT5(Market(b, resample(b, "H1")), offset=offset, **kw)
+    soxta = tur(Market(b, resample(b, "H1")), offset=offset, **kw)
     broker = MT5Broker(soxta, clock=lambda: soxta.sim.now() + clock_error, sleep=lambda s: None)
     if connect:
         broker.connect()
@@ -70,8 +70,45 @@ def test_muammolar_royxati():
     assert "Python" in b.problems()[0]
     m.terminal.tradeapi_disabled, m.account.trade_allowed = False, False
     assert "parol" in b.problems()[0]
+
+
+def test_terminal_ishlamasa_muammo_emas_xato():
+    """Bu holatda brokerdagi savdolar ro'yxatiga ishonib bo'lmaydi, shuning uchun qadam qo'yilmaydi."""
+    b, m = ulagich()
     m.terminal.connected = False
-    assert "aloqa" in b.problems()[0]
+    with pytest.raises(BrokerError, match="aloqa") as e:
+        b.problems()
+    assert e.value.code > 0  # terminal ochiq, uni qayta ishga tushirish shart emas
+    m.terminal.connected, m.terminal_info, m.error = True, lambda: None, (-10004, "No IPC connection")
+    with pytest.raises(BrokerError) as e:
+        b.problems()
+    assert e.value.code < 0
+
+
+def test_boshlanishda_narx_hali_kelmagan_bolsa_kutadi():
+    asl, soni = SoxtaMT5.symbol_info_tick, []
+
+    class Sekin(SoxtaMT5):
+        def symbol_info_tick(self, name):
+            t = asl(self, name)
+            soni.append(t)
+            if len(soni) < 4:
+                t.bid = t.ask = 0.0
+            return t
+
+    b, _ = ulagich(tur=Sekin)
+    assert b.synced and b.tick().bid > 0
+
+
+def test_narx_qachondan_beri_kelmayapti():
+    b, m = ulagich(offset=3 * 3600)
+    b.tick()
+    assert b.silence() < 2
+    eski = m.symbol_info_tick("XAUUSDm")
+    m.symbol_info_tick = lambda name: eski
+    m.sim.advance(m.sim.i + 2)
+    b.tick()
+    assert 598 <= b.silence() <= 602
 
 
 # --- vaqt -----------------------------------------------------------------------------
@@ -146,6 +183,23 @@ def test_tarix_bolib_yuklanadi(market):
     assert 1499 <= len(broker.history("M5", chunk=700)) <= 1500
 
 
+def test_tarixni_bolaklab_olish_savdoni_toxtatib_qoymaydi(market):
+    """Jonli savdo paytida har siklda bitta bo'lak olinadi, oxirida hammasi bitta jadval bo'ladi."""
+    m = SoxtaMT5(market)
+    m.sim.advance(3000)
+    broker = MT5Broker(m, clock=m.sim.now, sleep=lambda s: None)
+    broker.connect()
+    bolaklar, asl = [], broker.history("M5", chunk=1000)
+    qadam = broker.history_parts("M5", chunk=1000)
+    while True:
+        try:
+            bolaklar.append(next(qadam))
+        except StopIteration as tugadi:
+            np.testing.assert_array_equal(tugadi.value.c, asl.c)
+            break
+    assert bolaklar[:3] == [1000, 2000, 3000]
+
+
 # --- orderlar -------------------------------------------------------------------------------
 
 
@@ -218,6 +272,23 @@ def test_bitta_kechikkan_tik_server_vaqtini_buzmaydi():
     b, m = ulagich(offset=7200)
     b._observe(m.sim.now() + 7200 - 2400)  # aloqa uzilishidan keyin 40 daqiqa eski tik
     assert b.offset == 7200 and b.now() == m.sim.now()
+
+
+def test_tik_bir_necha_daqiqa_kechiksa_robot_soati_orqaga_ketmaydi():
+    b, m = ulagich(offset=7200)
+    b._observe(m.sim.now() + 7200 - 600)
+    assert b.now() == m.sim.now()
+
+
+def test_kompyuter_soati_togrilansa_robot_yangi_farqqa_otadi():
+    b, m = ulagich(clock_error=300)
+    b._clock = m.sim.now  # Windows soatni internet bilan moslab, 5 daqiqa orqaga oldi
+    b.tick()
+    assert b.now() == m.sim.now()
+    b._clock = lambda: m.sim.now() + 300  # endi oldinga surildi
+    for _ in range(25):
+        b.tick()
+    assert b.now() == m.sim.now()
 
 
 def test_sl_kochirish_va_yopish():

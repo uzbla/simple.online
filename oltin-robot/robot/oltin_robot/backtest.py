@@ -5,7 +5,9 @@ Tarix 70/30 ga bo'linadi: oxirgi 30% ga qarab hech narsa sozlanmaydi, u imtihon.
 """
 from __future__ import annotations
 
+import multiprocessing
 import os
+import signal
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, replace
 
@@ -210,7 +212,22 @@ _loaded: tuple | None = None
 
 def _start_worker(path: str) -> None:
     global _loaded
+    signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C ni asosiy dastur hal qiladi
+    _step_aside()
     _loaded = history.load(path)
+
+
+def _step_aside() -> None:
+    """Hisob jonli savdoga xalaqit bermasin: jarayon ustuvorligi pasaytiriladi."""
+    if hasattr(os, "nice"):
+        os.nice(10)
+        return
+    import ctypes
+
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.GetCurrentProcess.restype = ctypes.c_void_p
+    kernel.SetPriorityClass.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
+    kernel.SetPriorityClass(kernel.GetCurrentProcess(), 0x4000)  # BELOW_NORMAL_PRIORITY_CLASS
 
 
 def _work(key: str, settings: Settings, balance: float) -> tuple[str, dict]:
@@ -219,8 +236,15 @@ def _work(key: str, settings: Settings, balance: float) -> tuple[str, dict]:
 
 
 def run_many(path, keys, settings: Settings, *, balance: float = 10_000.0, workers: int | None = None):
-    """Natijalarni tayyor bo'lishi bilan birma-bir beradi: (kalit, hisobot)."""
-    workers = workers or max(1, (os.cpu_count() or 2) - 1)
-    with ProcessPoolExecutor(min(workers, max(1, len(keys))), initializer=_start_worker, initargs=(str(path),)) as pool:
+    """Natijalarni tayyor bo'lishi bilan birma-bir beradi: (kalit, hisobot).
+
+    Yarim yo'lda yopilsa, boshlanmagan testlar bekor qilinadi.
+    """
+    workers = min(workers or max(1, (os.cpu_count() or 2) - 1), max(1, len(keys)))
+    # spawn: Windows'dagidek, savdo ipi va brokerga ulanish yangi jarayonga ko'chib o'tmaydi
+    pool = ProcessPoolExecutor(workers, multiprocessing.get_context("spawn"), _start_worker, (str(path),))
+    try:
         for job in as_completed([pool.submit(_work, k, settings, balance) for k in keys]):
             yield job.result()
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)

@@ -32,7 +32,8 @@ function robot_main(): void
         throw new PanelError('vaqt', 'Robot turgan kompyuter soati noto\'g\'ri', 400, ['server_time' => time()]);
     }
     $data = json_decode($d);
-    if (!$data instanceof stdClass || !preg_match('/^[0-9a-f]{16}$/', (string) ($data->journal ?? ''))) {
+    $ping = ($data->ping ?? null) === true; // `tekshir` buyrug'i: faqat kalit va soatni sinaydi
+    if (!$data instanceof stdClass || (!$ping && !preg_match('/^[0-9a-f]{16}$/', (string) ($data->journal ?? '')))) {
         throw new PanelError('shakl', 'So\'rov ichi noto\'g\'ri', 400);
     }
     $db->exec('BEGIN IMMEDIATE');
@@ -40,8 +41,10 @@ function robot_main(): void
     if (run($db, 'INSERT OR IGNORE INTO nonces VALUES (?, ?)', [$n, time()]) === 0) {
         throw new PanelError('takror', 'Bu so\'rov allaqachon qabul qilingan', 409);
     }
-    save_from_robot($db, $data);
-    $answer = json_encode(answer_robot($db, $data), JSON_FLAGS);
+    if (!$ping) {
+        save_from_robot($db, $data);
+    }
+    $answer = json_encode($ping ? ['now' => time()] : answer_robot($db, $data), JSON_FLAGS);
     $db->exec('COMMIT');
     send_json(['t' => time(), 'n' => $n, 'd' => $answer, 's' => sign($key, 'panel', time(), $n, $answer)]);
 }

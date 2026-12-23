@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 import time
+from collections import deque
 
 import numpy as np
 
@@ -42,7 +43,9 @@ MAX_OFFSET = 14 * 3600
 VOTES = 3  # server vaqti farqini qabul qilish uchun ketma-ket nechta tik mos kelishi kerak
 
 
-OTHER_ACCOUNT = "MT5 da boshqa hisobga o'tilgan. Robot xavfsizlik uchun to'xtadi, uni qayta ishga tushiring."
+OTHER_ACCOUNT = ("MT5 da boshqa hisob ochilgan, robot xavfsizlik uchun savdo qilmayapti. Oldingi hisobga qayting yoki "
+                 "yangi hisobda ishlash uchun robotni yopib qayta oching.")
+NO_PRICE = 10021
 
 
 class SetupError(Exception):
@@ -57,6 +60,7 @@ class MT5Broker:
         self.symbol: Symbol | None = None
         self._clock, self._sleep = clock, sleep
         self._skew = 0.0  # kompyuter soatining adashishi
+        self._lags: deque[float] = deque(maxlen=20)
         self._stamp: float | None = None
         self._vote: tuple[int, int] = (0, 0)
         self._login: int | None = None
@@ -82,7 +86,11 @@ class MT5Broker:
         self._login = int(info.login)
         self._choose_symbol()
         for _ in range(40):  # server vaqtini aniqlash uchun bir necha yangi tik kerak
-            self.tick()
+            try:
+                self.tick()
+            except BrokerError as e:
+                if e.code != NO_PRICE:  # belgi endigina yoqilgan bo'lsa, narx bir ozdan keyin keladi
+                    raise
             if self.synced:
                 break
             self._sleep(0.25)
@@ -112,13 +120,17 @@ class MT5Broker:
                              float(s.volume_max), float(s.trade_stops_level * s.point))
 
     def problems(self) -> list[str]:
-        """Savdoga to'sqinlik qilayotgan narsalar, panelda ko'rsatiladi."""
+        """Savdoga to'sqinlik qilayotgan narsalar, panelda ko'rsatiladi.
+
+        Terminal yoki uning broker bilan aloqasi yo'q bo'lsa BrokerError beradi: bunday paytda
+        ochiq savdolar ro'yxatiga ham ishonib bo'lmaydi.
+        """
         t, a = self.mt5.terminal_info(), self.mt5.account_info()
         if t is None or a is None:
-            return ["MT5 dasturi javob bermayapti"]
-        out = []
+            raise self._failure("MT5 dasturi javob bermayapti")
         if not t.connected:
-            out.append("MT5 broker serveri bilan aloqani yo'qotgan")
+            raise BrokerError(10031, "MT5 ning broker serveri bilan aloqasi uzilgan")
+        out = []
         if not t.trade_allowed:
             out.append("MT5 da AutoTrading (Algo Trading) tugmasi o'chiq, uni yoqing")
         if getattr(t, "tradeapi_disabled", False):
@@ -135,6 +147,10 @@ class MT5Broker:
         """Hozirgi UTC vaqt, broker soati bo'yicha."""
         return math.floor(self._clock() + self._skew)
 
+    def silence(self) -> float:
+        """Oxirgi yangi narxdan beri o'tgan soniyalar."""
+        return math.inf if self._stamp is None else self.now() - (self._stamp - self.offset)
+
     def _observe(self, stamp: float) -> None:
         """Yangi tik kelganda server soati UTC dan qancha farq qilishini o'lchaydi."""
         if stamp == self._stamp:
@@ -146,8 +162,13 @@ class MT5Broker:
             return
         same, count = self._vote
         self._vote = (offset, count + 1 if offset == same else 1)
-        if offset == self.offset and self.synced or self._vote[1] >= VOTES:
-            self.offset, self._skew, self.synced = offset, diff - offset, True
+        if offset != self.offset or not self.synced:
+            if self._vote[1] < VOTES:
+                return
+            self.offset, self.synced = offset, True
+            self._lags.clear()
+        self._lags.append(diff - offset)
+        self._skew = max(self._lags)  # tik kechikishi mumkin, vaqtidan oldin kelolmaydi
 
     # --- o'qish ----------------------------------------------------------------------
 
@@ -174,7 +195,7 @@ class MT5Broker:
     def tick(self) -> Tick:
         t = self.mt5.symbol_info_tick(self._name)
         if t is None or not t.bid or not t.ask:
-            raise BrokerError(10021, TEXTS[10021])
+            raise BrokerError(NO_PRICE, TEXTS[NO_PRICE])
         self._observe(t.time_msc / 1000 if t.time_msc else float(t.time))
         return Tick(float(t.bid), float(t.ask))
 
@@ -228,8 +249,17 @@ class MT5Broker:
             raise self._failure(f"{tf} shamlari olinmadi")
         return self._to_bars(tf, raw)[-count:]
 
-    def history(self, tf: str, chunk: int = 20_000, progress=None) -> Bars:
+    def history(self, tf: str, chunk: int = 20_000, progress=lambda count: None) -> Bars:
         """Terminal bera oladigan hamma tarix."""
+        parts = self.history_parts(tf, chunk)
+        while True:
+            try:
+                progress(next(parts))
+            except StopIteration as done:
+                return done.value
+
+    def history_parts(self, tf: str, chunk: int = 20_000):
+        """Tarixni bo'laklab oladi: har bo'lakdan keyin olingan shamlar sonini beradi, oxirida Bars qaytaradi."""
         limit = int(self.mt5.terminal_info().maxbars or 100_000)
         parts, start = [], 0
         while start < limit:
@@ -238,8 +268,7 @@ class MT5Broker:
                 break
             parts.append(raw)
             start += len(raw)
-            if progress:
-                progress(start)
+            yield start
         if not parts:
             raise self._failure(f"{tf} tarixi olinmadi")
         rows = np.concatenate(parts)

@@ -101,6 +101,9 @@ class Fixed:
         for s in signals:
             self.by_key.setdefault(s.key, {})[s.side] = s
 
+    def refresh(self, settings):
+        return False
+
     def get(self, key):
         return self.by_key.get(key)
 

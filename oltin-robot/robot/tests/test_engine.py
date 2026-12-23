@@ -191,6 +191,18 @@ def test_yangilik_paytida_kirmaydi():
     assert journal(e) == [] and "CPI" in log_text(e)
 
 
+def test_tashqi_tosiq_bor_paytda_kirmaydi_lekin_signal_kuymaydi():
+    """Masalan, AutoTrading o'chiq: yoqilsa, hali yangi bo'lgan signalga kiriladi."""
+    b = m5_bars(CHORSHANBA, qator((3600, 40)))
+    e, sim = make_engine(b, one_signal(resample(b, "H1"), 0, sl=3590, tp_r=2))
+    e.obstacle = "AutoTrading o'chiq"
+    play(e, 11, 12)
+    assert journal(e) == [] and e.block == "AutoTrading o'chiq"
+    e.obstacle = None
+    play(e, 12, 13)
+    assert len(journal(e)) == 1
+
+
 @pytest.mark.parametrize("kech, kiradi", [(0, True), (1, True), (3, False)])
 def test_eski_signalga_kech_kirmaydi(kech, kiradi):
     """H1 signali 6 daqiqagacha yaroqli. Robot 15 daqiqa kech yonsa, kirmaydi."""

@@ -1,9 +1,12 @@
+import time
+
 import numpy as np
 import pytest
 
 from oltin_robot import backtest as bt
 from oltin_robot import history
-from oltin_robot.bars import Market
+from oltin_robot.bars import Market, resample
+from oltin_robot.catalog import ALL_KEYS
 from oltin_robot.settings import Settings
 
 
@@ -113,6 +116,20 @@ def test_tarix_fayli_va_parallel_hisob(qisqa, tmp_path):
     natija = dict(bt.run_many(f, kalit, Settings(), workers=2))
     assert set(natija) == set(kalit)
     assert natija["28:M15"] == bt.report(m, "28:M15", Settings(), costs=bt.Costs(commission=7, min_spread=0.4))
+    ish = bt.run_many(f, [*ALL_KEYS], Settings(), workers=1)
+    boshi = time.monotonic()
+    next(ish)
+    ish.close()  # to'xtatilganda qolgan yuzdan ortiq test bajarilmaydi
+    assert time.monotonic() - boshi < 8
+
+
+@pytest.mark.parametrize("soat", [0.1, 1, 2, 9, 20, 60])
+def test_tarix_juda_qisqa_bolsa_xato_emas_kam_deydi(qisqa, soat):
+    """MT5 yangi o'rnatilgan bo'lsa, tarix bir necha soatlik bo'lishi mumkin."""
+    oxiri = int(np.searchsorted(qisqa.m5.end, qisqa.m5.t[-1] // 86400 * 86400 + 12 * 3600))  # kun o'rtasi
+    m5 = qisqa.m5[oxiri - round(soat * 12): oxiri]
+    m = Market(m5, resample(m5, "H1"))
+    assert {bt.report(m, k, Settings())["verdict"] for k in [*ALL_KEYS, bt.COMBINED]} == {"kam"}
 
 
 def test_h4_strategiyasi_m5_dan_oldingi_davrda_ham_sinaladi(qisqa):

@@ -65,6 +65,12 @@ def _ny_clock(t):
     return weekday, local % DAY // 60
 
 
+def usual_news(t: int) -> list[int]:
+    """Dollar xabarlari odatda chiqadigan vaqtlar: har ish kuni 08:30, chorshanba yana 14:00 (FOMC), Nyu-York."""
+    weekday = _ny_clock(t)[0]
+    return ([us_data(t)] if weekday < 5 else []) + ([_at_local(t, NEW_YORK, 14 * 60)] if weekday == 2 else [])
+
+
 def market_open(t):
     """Oltin savdosi ochiqmi. Son ham, massiv ham bo'ladi."""
     wd, minute = _ny_clock(t)
