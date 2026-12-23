@@ -109,13 +109,13 @@ def test_taqvim_olinmasa_faqat_ogohlantiradi(k):
 
 def test_sozlama_fayli_yoq(tmp_path):
     qatorlar = []
-    assert cli.main(["ishga", "--sozlama", str(tmp_path / "sozlama.ini")], out=qatorlar.append) == 1
+    assert cli.main(["ishga", "--sozlama", str(tmp_path / "sozlama.ini")], out=qatorlar.append) == cli.SETUP == 2
     assert "sozlama.ini topilmadi" in qatorlar[0] and "Traceback" not in "\n".join(qatorlar)
 
 
 def test_metatrader_kutubxonasi_yoq(k, monkeypatch):
     monkeypatch.setitem(sys.modules, "MetaTrader5", None)
-    assert k.buyruq("ishga", mt5=None) == 1
+    assert k.buyruq("ishga", mt5=None) == cli.SETUP
     assert "Windows" in k.matn and "MetaTrader5" in k.matn
 
 
@@ -209,7 +209,7 @@ def test_dam_olish_kuni_yoqilsa_server_vaqti_oxirgisidan_olinadi(k):
 
 def test_robot_ikki_marta_ochilmaydi(k):
     with cli.single_instance(k.papka / "robot.lock"):
-        assert k.buyruq("ishga") == 1
+        assert k.buyruq("ishga") == cli.SETUP
     assert "allaqachon ishlab turibdi" in k.matn
 
 
@@ -257,4 +257,4 @@ def test_tarixni_yuklab_sinash(k):
 def test_tarix_yoq_bolsa_avval_yuklaydi_va_notogri_kalitni_aytadi(k):
     k.mt5.sim.advance(150)
     assert k.buyruq("test", "1:H1") == 0 and (k.papka / "tarix" / "xauusd.npz").exists()
-    assert k.buyruq("test", "1:M1") == 1 and "1:M1" in k.qatorlar[-1]
+    assert k.buyruq("test", "1:M1") == cli.SETUP and "1:M1" in k.qatorlar[-1]

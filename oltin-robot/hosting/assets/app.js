@@ -283,16 +283,22 @@ const file = (name) => h('b', { class: 'file' }, name);
 function guide() {
   return h('section', { class: 'guide' }, h('h2', {}, 'Robotni ulash'),
     h('ol', {},
-      h('li', {}, "Doim yoniq turadigan Windows kompyuter yoki VPS'da MT5 ni oching va demo hisobingizga kiring."),
-      h('li', {}, 'Panel bilan birga yuklab olgan ', file('robot'), " papkasini o'sha kompyuterga ko'chiring va ichidagi ",
-        file('1-ornatish.bat'), ' ni ishga tushiring.'),
+      h('li', {}, "Doim yoniq turadigan Windows kompyuter yoki VPS'da MT5 ni oching, demo hisobga kiring va Algo Trading tugmasini yoqing."),
+      h('li', {}, robotLink() ? [robotLink(), " va o'sha kompyuterda papkaga oching (Extract All). Ichidagi "]
+        : ['Panel bilan birga yuklab olgan ', file('robot'), " papkasini o'sha kompyuterga ko'chiring. Ichidagi "],
+      file('1-ornatish.bat'), ' ni ishga tushiring.'),
       h('li', {}, iniLink(), " va uni robot papkasiga qo'ying. Ichida maxfiy kalit bor, uni hech kimga bermang."),
       h('li', {}, file('2-tekshirish.bat'), " ni ishga tushiring. Hammasi [OK] bo'lsa, ", file('3-ishga-tushirish.bat'),
         ' ni oching va oynasini yopmang.')),
     h('p', { class: 'dim' }, "Robot ulansa, bu sahifa o'zi yangilanadi."));
 }
 
-const iniLink = () => h('a', { href: 'api.php?q=sozlama_ini', download: 'sozlama.ini' }, 'sozlama.ini faylini yuklab olish');
+const robotLink = () => {
+  const zip = document.body.dataset.robot; // panel ZIP'dan ochilgan bo'lsa, robot dasturi ham shu yerda turadi
+  return zip && h('a', { href: zip, download: zip }, 'Robot dasturini yuklab oling');
+};
+
+const iniLink = () => h('a', { href: 'api.php?q=sozlama_ini', download: 'sozlama.ini' }, 'sozlama.ini faylini yuklab oling');
 
 function figures() {
   const s = status(), a = s.account;
@@ -501,6 +507,7 @@ function settings() {
     h('section', {}, h('h2', {}, 'Robotni ulash'),
       h('p', {}, S.data.seen ? `Robot oxirgi marta ${span(silence())} oldin ulangan${status().version ? `, versiyasi ${status().version}` : ''}.`
         : 'Robot hali ulanmagan.'),
+      robotLink() && h('p', {}, robotLink(), ". Robotni boshqa kompyuterga o'rnatganda kerak bo'ladi."),
       h('p', {}, iniLink(), ". Uni robot papkasiga qo'ying va hech kimga bermang."),
       h('button', { onclick: () => ask({ title: 'Yangi kalit yaratish', yes: 'Yangi kalit yaratish', danger: true, password: 'Panel paroli',
         text: "Robotdagi eski sozlama.ini ishlamay qoladi. Keyin yangisini yuklab olib, robot papkasiga qo'ying.",

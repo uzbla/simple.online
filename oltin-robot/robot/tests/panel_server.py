@@ -32,9 +32,9 @@ class Javob:
 
 
 class PanelServer:
-    def __init__(self, folder: Path):
+    def __init__(self, folder: Path, hosting: Path = HOSTING):
         self.root = folder / "robot"
-        shutil.copytree(HOSTING, self.root, ignore=shutil.ignore_patterns("*.sqlite*", "baza.php"))
+        shutil.copytree(hosting, self.root, ignore=shutil.ignore_patterns("*.sqlite*", "baza.php"))
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]

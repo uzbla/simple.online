@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from .bars import Bars, Market, resample
-from .sessions import NEW_YORK, local_minute, market_open
+from oltin_robot.bars import Bars, Market, resample
+from oltin_robot.sessions import NEW_YORK, local_minute, market_open
 
 START = 1_672_531_200  # 2023-01-01 UTC
 

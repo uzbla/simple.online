@@ -1,0 +1,125 @@
+"""Foydalanuvchi oladigan fayllar: hostingga yuklanadigan ZIP, uning ichidagi robot va .bat fayllar."""
+import io
+import os
+import re
+import shutil
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+import pytest
+from panel_server import HOSTING, Brauzer, PanelServer
+
+ROBOT = Path(__file__).resolve().parents[1]
+LOYIHA = ROBOT.parent
+BATLAR = ["1-ornatish.bat", "2-tekshirish.bat", "3-ishga-tushirish.bat"]
+
+sys.path.insert(0, str(LOYIHA))
+import yigish  # noqa: E402
+
+
+def ichi(zip_fayl: bytes) -> dict[str, bytes]:
+    with zipfile.ZipFile(io.BytesIO(zip_fayl)) as z:
+        assert z.testzip() is None
+        return {x.filename: z.read(x) for x in z.infolist()}
+
+
+@pytest.fixture(scope="module")
+def panel():
+    return ichi(yigish.panel_zip())
+
+
+@pytest.fixture(scope="module")
+def robot(panel):
+    return ichi(panel["oltin/oltin-robot.zip"])
+
+
+# --- ZIP ------------------------------------------------------------------------------------
+
+
+def test_zip_ichida_kerakli_hamma_narsa_bor(panel, robot):
+    kod = [f for f in HOSTING.rglob("*") if f.is_file() and f.parent.name != "data"]
+    assert {f"oltin/{f.relative_to(HOSTING).as_posix()}" for f in kod} < set(panel)
+    assert {"oltin/data/.htaccess", "oltin/data/index.html", "oltin/lib/.htaccess"} < set(panel)
+    assert {f"oltin_robot/{f.name}" for f in (ROBOT / "oltin_robot").glob("*.py")} < set(robot)
+    assert {*BATLAR, "requirements.txt", "oltin_robot/brokers/mt5.py"} < set(robot)
+
+
+def test_zip_ichida_ortiqcha_va_maxfiy_narsa_yoq(panel, robot):
+    ortiqcha = re.compile(r"\.ini|\.db|sqlite|baza\.php|\.log|\.lock|__pycache__|\.pyc|tests?/|tarix/|\.venv|ruff|\.zip$")
+    assert [f for f in [*panel, *robot] if ortiqcha.search(f)] == ["oltin/oltin-robot.zip"]
+
+
+def test_hostingda_ochilganda_fayllarni_sayt_oqiy_oladi():
+    with zipfile.ZipFile(io.BytesIO(yigish.panel_zip())) as z:
+        assert {x.external_attr >> 16 & 0o777 for x in z.infolist()} == {0o644}
+
+
+def test_tayyor_zip_eskirib_qolmagan(panel, robot):
+    tayyor = ichi((LOYIHA / "oltin-panel.zip").read_bytes())
+    ichki = "oltin/oltin-robot.zip"
+    farq = [f for f in {*tayyor, *panel} - {ichki} if tayyor.get(f) != panel.get(f)]
+    eski = ichi(tayyor[ichki])
+    farq += [f for f in {*eski, *robot} if eski.get(f) != robot.get(f)]
+    assert farq == [], "Kod o'zgargan: python3 yigish.py"
+
+
+@pytest.mark.skipif(shutil.which("php") is None, reason="PHP o'rnatilmagan")
+def test_zipdan_ochilgan_panel_va_robot_bir_biriga_ulanadi(tmp_path, panel):
+    """Foydalanuvchining yo'li: ZIP hostingda ochiladi, robot paneldan yuklanadi, sozlama.ini yoniga qo'yiladi."""
+    with zipfile.ZipFile(io.BytesIO(yigish.panel_zip())) as z:
+        z.extractall(tmp_path / "zip")
+    server = PanelServer(tmp_path, tmp_path / "zip" / "oltin")
+    try:
+        egasi = Brauzer(server)
+        egasi.install()
+        assert 'data-robot="oltin-robot.zip"' in egasi.get("").text
+        with zipfile.ZipFile(io.BytesIO(egasi.get("oltin-robot.zip").body)) as z:
+            z.extractall(tmp_path / "kompyuter")
+        (tmp_path / "kompyuter" / "sozlama.ini").write_bytes(egasi.get("api.php?q=sozlama_ini").body)
+        yopiq = {"https_proxy": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9"}  # test internetga chiqmasin
+        r = subprocess.run([sys.executable, "-m", "oltin_robot", "tekshir"], cwd=tmp_path / "kompyuter", timeout=60,
+                           env={**os.environ, **yopiq}, capture_output=True, encoding="utf-8")
+        assert "[OK]      Panel bilan aloqa bor" in r.stdout and r.stderr == ""
+        assert server.php_errors() == ""
+    finally:
+        server.stop()
+
+
+# --- .bat fayllar: Windows'siz tekshirib bo'ladigan qismi ------------------------------------------
+
+
+@pytest.mark.parametrize("nom", BATLAR)
+def test_bat_fayl_windows_tushunadigan_holda(nom):
+    xom = (ROBOT / nom).read_bytes()
+    assert xom.isascii()  # cmd boshqa harflarda adashadi
+    assert xom.count(b"\n") == xom.count(b"\r\n") and xom.endswith(b"\r\n")  # faqat \n bo'lsa, goto belgini topolmaydi
+    qatorlar = xom.decode().splitlines()
+    belgilar = [q[1:] for q in qatorlar if q.startswith(":")]
+    nishonlar = re.findall(r"\bgoto (\w+)|\bcall :(\w+)", xom.decode())
+    assert {a or b for a, b in nishonlar} == set(belgilar) and len(belgilar) == len(set(belgilar))
+    assert 'cd /d "%~dp0"' in qatorlar
+    assert all(q.count('"') % 2 == 0 for q in qatorlar)
+
+
+def test_bat_fayllar_mavjud_buyruqni_chaqiradi():
+    matn = "".join((ROBOT / b).read_text() for b in BATLAR)
+    assert set(re.findall(r"-m oltin_robot (.+?)\s*(?:\|\||$)", matn, re.M)) == {"tekshir", "tekshir --savdo", "ishga"}
+
+
+def test_yoriqnomadagi_fayl_nomlari_haqiqiy():
+    nomlar = set(re.findall(r"\d-[\w-]+\.bat", (HOSTING / "assets" / "app.js").read_text()))
+    assert nomlar == set(BATLAR)
+
+
+@pytest.mark.parametrize("python, mos", [("python3.13", True), ("python3.12", True), ("python3.11", True)])
+def test_ornatuvchi_mos_pythonni_taniydi(python, mos):
+    if not shutil.which(python):
+        pytest.skip(f"{python} yo'q")
+    kod = re.search(r'^%\* -c "(.+?)"', (ROBOT / "1-ornatish.bat").read_text(), re.M).group(1)
+    assert (subprocess.run([python, "-c", kod]).returncode == 0) is mos
+    eski = kod.replace("sys.version_info", "(3, 9)")
+    juda_yangi = kod.replace("sys.version_info", "(3, 15)")
+    bit32 = kod.replace("struct.calcsize('P')", "4")
+    assert [subprocess.run([python, "-c", x]).returncode for x in (eski, juda_yangi, bit32)] == [1, 1, 1]

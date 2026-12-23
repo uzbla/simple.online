@@ -1,6 +1,6 @@
 # Oltin robot: ish rejasi
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** XAUUSD uchun Python savdo roboti va uni web-hostingdan boshqaradigan PHP panel.
 
@@ -31,64 +31,64 @@
 
 ```
 oltin-robot/
-  README.md
+  README.md  yigish.py  oltin-panel.zip (hostingga yuklanadigan tayyor fayl)
   robot/
     oltin_robot/
       bars.py  indicators.py  sessions.py  setups.py  catalog.py
       strategies/{trend,pullback,breakout,ranges,patterns,smart,momentum}.py
-      settings.py  risk.py  store.py  engine.py  signals.py  backtest.py
+      settings.py  risk.py  store.py  engine.py  signals.py  backtest.py  history.py
       brokers/{base,sim,mt5}.py
-      news.py  link.py  runner.py  selfcheck.py  config.py  __main__.py
+      news.py  link.py  panel.py  tester.py  runner.py  selfcheck.py  config.py  cli.py
     tests/
-    requirements.txt  sozlama.namuna.ini  *.bat
+    requirements.txt  *.bat
   hosting/
-    index.php  api.php  robot.php  lib/*.php  assets/{app.js,app.css}  data/
+    index.php  api.php  robot.php  lib/*.php  assets/{app.js,ui.js,app.css,icon.svg}  data/
 ```
 
 ## Vazifalar
 
 ### Task 1: Shamlar, indikatorlar, sessiyalar
 **Produces:** `Bars(tf,t,end,o,h,l,c,v,spread)`, `.mirror()`, `.head(n)`; `resample(b, tf)`; `Market(m5,h1).get(tf)`; `indicators.*(np.ndarray)->np.ndarray`; `sessions.market_open(ts)`, `entry_block(ts)`, `london_open(day)`, `comex_open(day)`.
-- [ ] Testlar: qo'llanmadagi Toshkent vaqtlari (qish va yoz), mustaqil hisoblangan indikator qiymatlari, yakshanba qo'shilishi, `align` kelajakni ko'rmasligi
-- [ ] Kod, testlar yashil, commit
+- [x] Testlar: qo'llanmadagi Toshkent vaqtlari (qish va yoz), mustaqil hisoblangan indikator qiymatlari, yakshanba qo'shilishi, `align` kelajakni ko'rmasligi
+- [x] Kod, testlar yashil, commit
 
 ### Task 2: Strategiyalar
 **Produces:** `catalog.STRATEGIES: dict[int, Spec]`, `Spec.build(market, tf) -> Setup` (faqat BUY), `signals.build(spec, market, tf) -> SideSignals` ikkala tomon uchun.
-- [ ] Umumiy testlar hamma strategiyaga: qisqartirilgan tarixda ham bir xil signal, SL to'g'ri tomonda, kamida bitta signal
-- [ ] 1, 12, 23, 28, 31 uchun qo'lda tuzilgan narx ssenariylari
-- [ ] Kod, testlar yashil, commit
+- [x] Umumiy testlar hamma strategiyaga: qisqartirilgan tarixda ham bir xil signal, SL to'g'ri tomonda, kamida bitta signal
+- [x] 1, 12, 23, 28, 31 uchun qo'lda tuzilgan narx ssenariylari
+- [x] Kod, testlar yashil, commit
 
 ### Task 3: Risk va saqlash
 **Produces:** `risk.lot_size(...)`, `risk.RiskBook`, `store.Store`.
-- [ ] Testlar: qo'llanmadagi tayyor lotlar jadvali, 3 ta ketma-ket zarar, kun/hafta/oy limitlari, 10% pasayish
-- [ ] Kod, testlar yashil, commit
+- [x] Testlar: qo'llanmadagi tayyor lotlar jadvali, 3 ta ketma-ket zarar, kun/hafta/oy limitlari, 10% pasayish
+- [x] Kod, testlar yashil, commit
 
 ### Task 4: Dvigatel va simulyator
 **Produces:** `brokers.base.Broker`, `brokers.sim.SimBroker`, `engine.Engine.step()`.
-- [ ] Testlar: SL/TP va gep, OCO, ikki bo'lak, trailing, limit yetganda yopish, qayta ishga tushish
-- [ ] Kod, testlar yashil, commit
+- [x] Testlar: SL/TP va gep, OCO, ikki bo'lak, trailing, limit yetganda yopish, qayta ishga tushish
+- [x] Kod, testlar yashil, commit
 
 ### Task 5: Backtest
 **Produces:** `backtest.run(spec, tf, market, settings) -> Report`, `Report.verdict in {"otdi","otmadi","kam"}`.
-- [ ] Testlar: mezon chegaralari, 70/30 bo'linish, dvigatel bilan bir xil natija
-- [ ] Kod, testlar yashil, commit
+- [x] Testlar: mezon chegaralari, 70/30 bo'linish, dvigatel bilan bir xil natija
+- [x] Kod, testlar yashil, commit
 
 ### Task 6: MT5 ulagichi va `tekshir`
 **Produces:** `brokers.mt5.Mt5Broker`, `selfcheck.run()`.
-- [ ] Testlar: soxta MetaTrader5 moduli (to'ldirish turi, real hisob rad etilishi, server vaqti farqi)
-- [ ] Kod, testlar yashil, commit
+- [x] Testlar: soxta MetaTrader5 moduli (to'ldirish turi, real hisob rad etilishi, server vaqti farqi)
+- [x] Kod, testlar yashil, commit
 
 ### Task 7: PHP API
 **Produces:** `robot.php` (imzo), `api.php` (seans + CSRF).
-- [ ] Testlar `php -S` ustida: noto'g'ri imzo, takror so'rov, parol urinishlari, chegaradan tashqari sozlama
-- [ ] Kod, testlar yashil, commit
+- [x] Testlar `php -S` ustida: noto'g'ri imzo, takror so'rov, parol urinishlari, chegaradan tashqari sozlama
+- [x] Kod, testlar yashil, commit
 
 ### Task 8: Aloqa, asosiy sikl, CLI
 **Produces:** `python -m oltin_robot {ishga,tekshir,test,yukla}`.
-- [ ] Testlar: robot va haqiqiy PHP server birga, buyruq ikki marta bajarilmasligi
-- [ ] Kod, testlar yashil, commit
+- [x] Testlar: robot va haqiqiy PHP server birga, buyruq ikki marta bajarilmasligi
+- [x] Kod, testlar yashil, commit
 
 ### Task 9: Panel
-- [ ] Interfeys, Playwright bilan to'liq yo'l (o'rnatish, kirish, yoqish, yopish), telefon va kompyuter skrinshoti
+- [x] Interfeys, Playwright bilan to'liq yo'l (o'rnatish, kirish, yoqish, yopish), telefon va kompyuter skrinshoti
 
-### Task 10: Yo'riqnoma, `.bat`, yakuniy tekshiruv, PR
+### Task 10: Yo'riqnoma, `.bat`, ZIP, yakuniy tekshiruv, PR

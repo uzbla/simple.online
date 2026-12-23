@@ -45,6 +45,14 @@ def test_fayl_yoq(tmp_path):
     assert "panel" in str(e.value).lower()
 
 
+@pytest.mark.parametrize("nom", ["sozlama (1).ini", "sozlama.ini.txt"])
+def test_brauzer_fayl_nomini_ozgartirgan_bolsa_aytadi(tmp_path, nom):
+    (tmp_path / nom).write_text("[hosting]")
+    with pytest.raises(SetupError) as e:
+        Config.load(tmp_path / "sozlama.ini")
+    assert f"«{nom}»" in str(e.value) and "nomini" in str(e.value)
+
+
 def test_mahalliy_kompyuterda_http_ham_boladi(tmp_path):
     f = yoz(tmp_path, f"[hosting]\nmanzil = http://127.0.0.1:8080\nkalit = {'c' * 64}\n")
     assert Config.load(f).url == "http://127.0.0.1:8080/robot.php"

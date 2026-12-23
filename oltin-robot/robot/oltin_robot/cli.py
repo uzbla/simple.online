@@ -28,6 +28,7 @@ from .settings import Settings
 from .store import Store
 from .tester import Tester
 
+SETUP = 2  # sozlashda xato: odam tuzatmaguncha qayta urinishdan foyda yo'q (3-ishga-tushirish.bat shunga qaraydi)
 VERDICTS = {"otdi": "O'TDI", "otmadi": "o'tmadi", "kam": "savdo kam"}
 
 
@@ -76,7 +77,7 @@ def main(argv=None, *, mt5=None, out=None, sleep=time.sleep, clock=time.time, fe
         return 0
     except (SetupError, BrokerError) as e:
         screen(str(e))
-        return 1
+        return SETUP if isinstance(e, SetupError) else 1
     except KeyboardInterrupt:
         return 0
     finally:

@@ -25,6 +25,9 @@ class Config:
     def load(cls, path: str | Path) -> "Config":
         path = Path(path)
         if not path.exists():
+            for other in sorted(path.parent.glob("sozlama*.ini*")):  # brauzer «sozlama (1).ini» deb saqlagan bo'lishi mumkin
+                raise SetupError(f"{path.name} topilmadi, lekin papkada «{other.name}» bor. Uning nomini {path.name} ga "
+                                 "o'zgartiring.")
             raise SetupError(f"{path.name} topilmadi. Paneldagi «Robotni ulash» bo'limidan yuklab oling va robot "
                              "papkasiga qo'ying.")
         ini = configparser.ConfigParser(interpolation=None)

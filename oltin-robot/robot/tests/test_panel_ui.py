@@ -146,10 +146,24 @@ def test_parol_qoyiladi_va_robotni_ulash_yoriqnomasi_chiqadi(server, o):
     o("await page.fill('[name=parol]', arg); await page.fill('[name=parol2]', arg); await page.click('button')", PAROL)
     o.kor("Robot hali ulanmagan")
     fayl = o("""const [d] = await Promise.all([page.waitForEvent('download'),
-                    page.getByRole('link', {name: 'sozlama.ini faylini yuklab olish'}).click()]);
+                    page.getByRole('link', {name: 'sozlama.ini faylini yuklab oling'}).click()]);
                 return [d.suggestedFilename(), require('fs').readFileSync(await d.path(), 'utf8')]""")
     assert fayl[0] == "sozlama.ini" and "kalit = " in fayl[1] and "manzil = http" in fayl[1]
     assert "Ishga tushirish" not in o.matn()  # robot yo'q, tugma hech narsa qilmaydi
+
+
+def test_robot_dasturi_paneldan_yuklab_olinadi(server, o):
+    Brauzer(server).install()
+    o.kir(server.url)
+    o.kor("Panel bilan birga yuklab olgan robot papkasini")
+    (server.root / "oltin-robot.zip").write_bytes(b"zip")
+    o("await page.reload()")
+    fayl = o("""const [f] = await Promise.all([page.waitForEvent('download'),
+                    page.getByRole('link', {name: 'Robot dasturini yuklab oling'}).click()]);
+                return [f.suggestedFilename(), require('fs').readFileSync(await f.path(), 'utf8')]""")
+    assert fayl == ["oltin-robot.zip", "zip"]
+    o.bolim("Sozlama")
+    assert o("return await page.getByRole('link', {name: 'Robot dasturini yuklab oling'}).count()") == 1
 
 
 def test_robot_ulanishi_bilan_yoriqnoma_oddiy_panelga_aylanadi(server, o, soxta):

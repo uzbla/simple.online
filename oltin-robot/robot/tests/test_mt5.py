@@ -1,4 +1,6 @@
 """MT5 ulagichi. Soxta modul rasmiy kutubxona shaklini takrorlaydi."""
+from types import SimpleNamespace as NS
+
 import numpy as np
 import pytest
 from soxta_mt5 import SoxtaMT5
@@ -44,6 +46,19 @@ def test_ulanmasa_nima_qilishni_aytadi(buz, matn):
     with pytest.raises(SetupError) as e:
         b.connect()
     assert matn.lower() in str(e.value).lower()
+
+
+@pytest.mark.parametrize("xato, maslahat", [
+    ((-10003, "IPC initialize failed, MetaTrader 5 x64 not found"), ["MT5 ni oching", "yol"]),
+    ((-10005, "IPC timeout"), ["qo'lda kiring", "Expert Advisors", "Python"]),
+])
+def test_mt5_javob_bermasa_sababiga_qarab_maslahat_beradi(xato, maslahat):
+    b, m = ulagich(connect=False)
+    m.opens, m.open_error = False, xato
+    with pytest.raises(SetupError) as e:
+        b.connect()
+    assert [x for x in [*maslahat, xato[1]] if x not in str(e.value)] == []
+    assert m.closed == 1  # keyingi urinish toza boshlanadi
 
 
 def test_haqiqiy_hisobga_faqat_ruxsat_bilan():
@@ -241,6 +256,14 @@ def test_kutuvchi_order_va_bekor_qilish():
     assert (o.ticket, o.side, o.lots, o.price, o.expires, o.comment) == (t, 1, 0.05, 3605.0, muddat, "OR3-1")
     b.cancel(t)
     assert b.orders() == []
+
+
+@pytest.mark.parametrize("holat", [None, 1, 2, 3, 4, 5, 6])
+def test_order_ishlamay_ochgani_terminal_tarixidan_bilinadi(holat):
+    """2 bekor qilingan, 5 rad etilgan, 6 muddati tugagan. 3 va 4 ishlagan: pozitsiya bor yoki bo'lgan."""
+    b, m = ulagich()
+    m.history_orders_get = lambda *, ticket: holat and (NS(ticket=ticket, state=holat),)
+    assert b.gone(1001) is (holat in (2, 5, 6))
 
 
 @pytest.mark.parametrize("rejim", [0, 1])

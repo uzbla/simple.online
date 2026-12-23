@@ -42,8 +42,11 @@ class SoxtaMT5:
         self.next_codes: list[int] = []  # navbatdagi order_send javoblari
         self.sent: list[dict] = []
         self.logged_in = self.opens = True
+        self.open_error = (-10003, "IPC initialize failed, MetaTrader 5 x64 not found")
+        self.closed = 0
         self.ticks = 0
         self.hide_deals = False
+        self.placed: dict[int, bool] = {}  # kutuvchi orderlar: {chipta: robot o'chirganmi}
         self.quick_robot = True
         self.pending_filling = 2
 
@@ -52,11 +55,12 @@ class SoxtaMT5:
     def initialize(self, path=None, **kw):
         assert path is None or type(path) is str
         if not self.opens:
-            self.error = (-10003, "IPC initialize failed, MetaTrader 5 x64 not found")
+            self.error = self.open_error
         return self.opens
 
     def shutdown(self):
-        return True
+        self.closed += 1
+        self.error = (1, "Success")
 
     def last_error(self):
         return self.error
@@ -179,8 +183,10 @@ class SoxtaMT5:
                     return result(10022)
                 # MT5 da juft (OCO) order yo'q, ikkinchisini robot o'zi 1-2 soniyada o'chiradi. Bu yerda esa vaqt
                 # 5 daqiqalab yuradi, shuning uchun o'sha tezlik simulyator juftligi bilan almashtirilgan.
-                return result(10008, self.sim.stop_order(side, r["volume"], r["price"], r["sl"], tp, expires, r["magic"],
-                                                         r["comment"], oco=str(r["magic"]) if self.quick_robot else None))
+                ticket = self.sim.stop_order(side, r["volume"], r["price"], r["sl"], tp, expires, r["magic"], r["comment"],
+                                             oco=str(r["magic"]) if self.quick_robot else None)
+                self.placed[ticket] = False
+                return result(10008, ticket)
             if r["action"] == self.TRADE_ACTION_SLTP:
                 p = next((p for p in self.sim.positions() if p.ticket == r["position"]), None)
                 if p is not None and p.sl == r["sl"] and p.tp == tp:
@@ -188,6 +194,7 @@ class SoxtaMT5:
                 self.sim.modify(r["position"], r["sl"], tp)
                 return result(10009)
             self.sim.cancel(r["order"])
+            self.placed[r["order"]] = True
             return result(10009)
         except BrokerError as e:
             return result(e.code)
@@ -208,6 +215,14 @@ class SoxtaMT5:
                    sl=o.sl, tp=o.tp or 0.0, time_expiration=o.expires + self.offset, symbol=self.name, comment=o.comment)
                 for o in self.sim.orders()]
         return self._pick(rows, ticket)
+
+    def history_orders_get(self, *, ticket):
+        """Order ro'yxatdan chiqqach tarixga tushadi: 4 ishlagan, 2 bekor qilingan, 6 muddati tugagan."""
+        self.error = (1, "Success")
+        if ticket not in self.placed or any(o.ticket == ticket for o in self.sim.orders()):
+            return None
+        filled = ticket in self.sim.history or any(p.ticket == ticket for p in self.sim.positions())
+        return (NS(ticket=ticket, state=4 if filled else 2 if self.placed[ticket] else 6),)
 
     def history_deals_get(self, *dates, position=None):
         """Yopilgan pozitsiyaning ikki bitimi: kirish va chiqish. Foyda bo'laklarga ajratilgan."""

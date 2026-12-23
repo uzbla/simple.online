@@ -169,3 +169,6 @@ class SimBroker:
     def closed(self, ticket):
         return self.history.get(ticket)
 
+    def gone(self, ticket):
+        return not any(ticket in x for x in (self._orders, self._open, self.history))
+

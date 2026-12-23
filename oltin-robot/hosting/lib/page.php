@@ -115,5 +115,6 @@ function show_password_form(bool $new, string $error): void
 
 function show_app(string $csrf): void
 {
-    show_page('Oltin robot', "<body data-csrf=\"$csrf\"><div id=\"app\"></div></body>");
+    $robot = is_file(dirname(__DIR__) . '/oltin-robot.zip') ? ' data-robot="oltin-robot.zip"' : '';
+    show_page('Oltin robot', "<body data-csrf=\"$csrf\"$robot><div id=\"app\"></div></body>");
 }

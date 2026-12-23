@@ -161,8 +161,8 @@ class Engine:
     # --- 1. haqiqiy holat -------------------------------------------------------
 
     def _sync(self, now: int) -> None:
+        orders = {o.ticket: o for o in self.broker.orders()}  # avval orderlar: shu orada ishlagani pozitsiyalarda chiqadi
         positions = {p.ticket: p for p in self.broker.positions()}
-        orders = {o.ticket: o for o in self.broker.orders()}
         self.floating = 0.0
         for t in list(self.trades):
             before = [(x.state, x.ticket) for x in t.legs]
@@ -190,7 +190,7 @@ class Engine:
             if leg.state != "ochiq":
                 leg.state = "ochiq"
                 self._filled(t, p.entry, p.opened)
-            leg.profit = p.profit
+            leg.profit, leg.lost = p.profit, 0
         elif leg.ticket in orders:
             leg.state = "kutmoqda"
         else:
@@ -202,12 +202,13 @@ class Engine:
                 leg.reason = t.closing if done.reason == "robot" and t.closing else CLOSE_REASONS.get(
                     done.reason, "Robot yopdi")
                 t.closed = done.time
-            elif leg.state == "ochiq":
+            elif leg.state == "kutmoqda" and self.broker.gone(leg.ticket):
+                leg.state = "bekor"
+            else:
                 leg.lost += 1  # savdo tarixi terminalga kechroq tushishi mumkin
                 if leg.lost > LOST_AFTER:
-                    leg.state, leg.reason, t.closed = "yopildi", "Natijasi terminalda topilmadi", now
-            else:
-                leg.state = "bekor"
+                    leg.state, leg.reason = "yopildi" if leg.state == "ochiq" else "bekor", "Natijasi terminalda topilmadi"
+                    t.closed = now
 
     def _filled(self, t: Trade, entry: float, opened: int) -> None:
         if t.opened is None:

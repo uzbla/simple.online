@@ -124,6 +124,21 @@ def test_tarix_fayli_va_parallel_hisob(qisqa, tmp_path):
     assert time.monotonic() - boshi < 8
 
 
+def test_kuchli_kompyuterda_ham_jarayonlar_soni_cheklangan(monkeypatch):
+    """Har jarayon tarixni o'z xotirasiga oladi. Windows'da 61 tadan ko'p jarayon ochib ham bo'lmaydi."""
+    soni = []
+
+    def hovuz(workers, *_):
+        soni.append(workers)
+        raise StopAsyncIteration
+
+    monkeypatch.setattr(bt.os, "cpu_count", lambda: 96)
+    monkeypatch.setattr(bt, "ProcessPoolExecutor", hovuz)
+    with pytest.raises(StopAsyncIteration):
+        next(bt.run_many("yoq.npz", [*ALL_KEYS], Settings()))
+    assert soni == [8]
+
+
 @pytest.mark.parametrize("soat", [0.1, 1, 2, 9, 20, 60])
 def test_tarix_juda_qisqa_bolsa_xato_emas_kam_deydi(qisqa, soat):
     """MT5 yangi o'rnatilgan bo'lsa, tarix bir necha soatlik bo'lishi mumkin."""

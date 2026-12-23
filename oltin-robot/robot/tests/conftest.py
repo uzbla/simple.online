@@ -5,7 +5,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from oltin_robot.synth import make_market  # noqa: E402
+from synth import make_market  # noqa: E402
 
 
 @pytest.fixture(scope="session")

@@ -24,6 +24,7 @@ OK = {10008, 10009, 10010, 10025}  # qo'yildi, bajarildi, qisman bajarildi, o'zg
 MOVED = {10004, 10020, 10021}  # narx o'zgargan: yangi narx bilan qayta yuborish xavfsiz
 BAD_FILLING = 10030
 DEAL_REASONS = {3: "robot", 4: "sl", 5: "tp", 6: "stopout"}
+NOT_FILLED = {2, 5, 6}  # tarixdagi order holati: bekor qilingan, rad etilgan, muddati tugagan
 
 TEXTS = {
     10004: "Narx o'zgarib ketdi", 10006: "Broker so'rovni rad etdi", 10007: "So'rov bekor qilindi",
@@ -46,6 +47,13 @@ VOTES = 3  # server vaqti farqini qabul qilish uchun ketma-ket nechta tik mos ke
 OTHER_ACCOUNT = ("MT5 da boshqa hisob ochilgan, robot xavfsizlik uchun savdo qilmayapti. Oldingi hisobga qayting yoki "
                  "yangi hisobda ishlash uchun robotni yopib qayta oching.")
 NO_PRICE = 10021
+NO_TERMINAL = ("MT5 dasturiga ulanib bo'lmadi. MT5 ni oching va hisobingizga kiring. MT5 ochiq bo'lsa ham ulanmasa, "
+               "sozlama.ini dagi yol qatoriga terminal64.exe ning to'liq yo'lini yozing.")
+IPC_TIMEOUT = -10005
+PYTHON_BAN = "Tools > Options > Expert Advisors bo'limida «Disable algorithmic trading via external Python API»"
+SILENT_TERMINAL = ("MT5 dasturi robotga javob bermadi. MT5 da hisobga qo'lda kiring (File > Login to Trade Account) va "
+                   f"narxlar yurayotganini ko'ring. {PYTHON_BAN} belgisi turgan bo'lsa, olib tashlang. Keyin MT5 ni yopib "
+                   "qayta oching.")
 
 
 class SetupError(Exception):
@@ -70,8 +78,9 @@ class MT5Broker:
 
     def connect(self, path: str = "") -> None:
         if not (self.mt5.initialize(path) if path else self.mt5.initialize()):
-            raise SetupError("MT5 dasturiga ulanib bo'lmadi. MT5 ni oching va hisobingizga kiring, keyin qayta urining. "
-                             f"({self.mt5.last_error()[1]})")
+            code, detail = self.mt5.last_error()
+            self.mt5.shutdown()  # keyingi urinish yarim ochiq ulanishdan boshlanmasin
+            raise SetupError(f"{SILENT_TERMINAL if code == IPC_TIMEOUT else NO_TERMINAL} ({detail})")
         info = self.mt5.account_info()
         if info is None or not info.login:
             raise SetupError("MT5 ochiq, lekin hisobga kirilmagan. MT5 da File > Login to Trade Account orqali kiring.")
@@ -134,7 +143,7 @@ class MT5Broker:
         if not t.trade_allowed:
             out.append("MT5 da AutoTrading (Algo Trading) tugmasi o'chiq, uni yoqing")
         if getattr(t, "tradeapi_disabled", False):
-            out.append("MT5 da Python orqali savdo taqiqlangan: Tools > Options > Expert Advisors dan ruxsat bering")
+            out.append(f"MT5 da Python orqali savdo taqiqlangan. {PYTHON_BAN} belgisini olib tashlang")
         if not a.trade_allowed:
             out.append("Hisobga faqat ko'rish paroli bilan kirilgan yoki savdo o'chirilgan. Asosiy parol bilan kiring")
         elif not a.trade_expert:
@@ -222,6 +231,11 @@ class MT5Broker:
         profit = sum(d.profit + d.swap + d.commission + getattr(d, "fee", 0.0) for d in deals)
         return Closed(round(price(left), self.symbol.digits), float(profit), int(last.time) - self.offset,
                       DEAL_REASONS.get(int(last.reason), "qo'lda"), price(came), int(came[0].time) - self.offset)
+
+    def gone(self, ticket: int) -> bool:
+        """Kutuvchi order ishlamasdan o'chgani aniqmi. Tarixda hali ko'rinmasa, bu noma'lum degani."""
+        found = self._rows(self.mt5.history_orders_get(ticket=int(ticket)), "orderlar tarixi")
+        return any(o.state in NOT_FILLED for o in found)
 
     # --- shamlar ------------------------------------------------------------------------
 

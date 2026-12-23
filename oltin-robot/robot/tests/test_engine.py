@@ -5,7 +5,7 @@ from oltin_robot.bars import resample
 from oltin_robot.brokers.base import BrokerError
 from oltin_robot.engine import Engine
 from oltin_robot.store import Store
-from yasash import Fixed, journal, log_text, m5_bars, make_engine, one_signal, play, utc
+from yasash import Fixed, bars, journal, log_text, m5_bars, make_engine, one_signal, play, utc
 
 CHORSHANBA = utc(2026, 1, 14, 10)
 
@@ -424,6 +424,66 @@ def test_javobsiz_order_haqiqatan_otmagan_bolsa_bekor_boladi():
     sim.market = javobsiz
     play(e)
     assert journal(e)[0]["state"] == "bekor" and e.trades == []
+
+
+def test_order_ikki_sorov_orasida_ishlab_ketsa_savdo_yoqolmaydi():
+    """Orderlar va pozitsiyalar brokerdan alohida so'raladi. Order aynan shu ikki so'rov orasida ishlashi mumkin."""
+    b = m5_bars(CHORSHANBA, qator((3600, 6)) + yuk(3600, 3625, 25))
+    e, sim = make_engine(b, *juft(b))
+    play(e, 0, 10)
+    asl, sorovlar = {nom: getattr(sim, nom) for nom in ("positions", "orders")}, []
+
+    def kuzat(nom):
+        def sorov():
+            javob = asl[nom]()
+            sorovlar.append(nom)
+            if len(sorovlar) == 1:
+                sim.advance(10)
+                assert len(asl["positions"]()) == 1  # birinchi javobdan keyin order ishladi
+            return javob
+        return sorov
+
+    for nom in asl:
+        setattr(sim, nom, kuzat(nom))
+    e.step()
+    assert not e.strangers() and "ochiq" in {t.state for t in e.trades}  # shu qadamdayoq kuzatuvga olindi
+    play(e, 11)
+    a, z = sorted(journal(e), key=lambda t: -t["side"])
+    assert (a["state"], a["reason"], z["state"]) == ("yopildi", "TP", "bekor")
+
+
+def test_order_ishlab_darhol_yopilsa_va_tarixi_kechiksa_ham_zarari_hisoblanadi():
+    tinch, sakrash = (3600, 3600.2, 3599.8, 3600), (3603, 3606, 3594, 3600)  # bitta shamda ham kirdi, ham SL
+    b = bars("M5", CHORSHANBA, [tinch] * 6 + [sakrash] + [tinch] * 8)
+    e, sim = make_engine(b, *juft(b))
+    asl, sorovlar = sim.closed, []
+    sim.closed = lambda ticket: sorovlar.append(ticket) if len(sorovlar) < 4 else asl(ticket)
+    play(e)
+    a, z = sorted(journal(e), key=lambda t: -t["side"])
+    assert (a["state"], a["reason"], z["state"]) == ("yopildi", "SL", "bekor")
+    assert a["result_r"] == pytest.approx(-1, abs=0.01) and e.book.streak[1] == 1
+
+
+def test_savdo_royxatda_gohida_korinmasa_yopilgan_deb_hisoblanmaydi():
+    """Terminal broker bilan qayta ulanganda ro'yxatlar bir necha soniya bo'sh turishi mumkin."""
+    b = m5_bars(CHORSHANBA, qator((3600, 90)))
+    e, sim = make_engine(b, one_signal(b, 2, sl=3590, tp_r=2))
+    play(e, 0, 5)
+    asl = sim.positions
+    sim.positions = lambda: asl() if sim.i % 2 else []
+    play(e, 5)
+    assert [t.state for t in e.trades] == ["ochiq"]
+
+
+def test_order_taqdiri_nomalum_bolsa_kutadi_lekin_abadiy_emas():
+    b = m5_bars(CHORSHANBA, qator((3600, 60)))
+    e, sim = make_engine(b, *juft(b, soat=20))
+    play(e, 0, 5)
+    sim.orders, sim.gone = list, lambda ticket: False
+    play(e, 5, 30)
+    assert {t.state for t in e.trades} == {"kutmoqda"}
+    play(e, 30)
+    assert e.trades == [] and {t["state"] for t in journal(e)} == {"bekor"}
 
 
 def test_ikkinchi_bolak_rad_etilsa_risk_qayta_hisoblanadi():

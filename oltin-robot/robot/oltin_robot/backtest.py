@@ -27,6 +27,7 @@ SPLIT = 0.7
 MIN_TRADES, MIN_LAST = 100, 20
 MIN_PF, MAX_DRAWDOWN = 1.3, 20.0
 COMBINED = "JAMI"  # yoqilgan hamma strategiya birga
+MAX_WORKERS = 8  # har jarayon tarixni o'z xotirasiga oladi
 
 
 @dataclass(frozen=True)
@@ -240,7 +241,7 @@ def run_many(path, keys, settings: Settings, *, balance: float = 10_000.0, worke
 
     Yarim yo'lda yopilsa, boshlanmagan testlar bekor qilinadi.
     """
-    workers = min(workers or max(1, (os.cpu_count() or 2) - 1), max(1, len(keys)))
+    workers = min(workers or min(MAX_WORKERS, max(1, (os.cpu_count() or 2) - 1)), max(1, len(keys)))
     # spawn: Windows'dagidek, savdo ipi va brokerga ulanish yangi jarayonga ko'chib o'tmaydi
     pool = ProcessPoolExecutor(workers, multiprocessing.get_context("spawn"), _start_worker, (str(path),))
     try:
