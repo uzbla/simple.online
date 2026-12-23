@@ -327,7 +327,7 @@ function renew() {
   const have = status().version, latest = document.body.dataset.version;
   if (!have || have.localeCompare(latest, undefined, { numeric: true }) >= 0) return null;
   return h('section', { id: 'yangilash', class: 'alert' }, h('b', {}, 'Robotni yangilang'),
-    h('p', {}, `Kompyuterda ${have} versiya turibdi, yangisi ${latest}. `, robotLink() || 'Yangi robot dasturini oling',
+    h('p', {}, `Kompyuterda ${have} versiya turibdi, yangisi ${latest}. `, robotLink(document.body.dataset.robot) || 'Yangi robot dasturini oling',
       ", robot oynasini yoping va ZIP ni eski robot papkasining ustiga oching (fayllar almashtirilsin). Keyin ",
       file('3-ishga-tushirish.bat'), " ni oching. Kalit, sozlama va savdolar tarixi o'z joyida qoladi."));
 }
@@ -381,22 +381,22 @@ function watchedStep() {
 const file = (name) => h('b', { class: 'file' }, name);
 
 function guide() {
+  const secret = " Ichida maxfiy kalit bor, uni hech kimga bermang.";
   return h('section', { class: 'guide' }, h('h2', {}, 'Robotni ulash'),
     h('ol', {},
       h('li', {}, "Doim yoniq turadigan Windows kompyuter yoki VPS'da MT5 ni oching, demo hisobga kiring va Algo Trading tugmasini yoqing."),
-      h('li', {}, robotLink() ? [robotLink(), " va o'sha kompyuterda papkaga oching (Extract All). Ichidagi "]
-        : ['Panel bilan birga yuklab olgan ', file('robot'), " papkasini o'sha kompyuterga ko'chiring. Ichidagi "],
-      file('1-ornatish.bat'), ' ni ishga tushiring.'),
-      h('li', {}, iniLink(), " va uni robot papkasiga qo'ying. Ichida maxfiy kalit bor, uni hech kimga bermang."),
-      h('li', {}, file('2-tekshirish.bat'), " ni ishga tushiring. Hammasi [OK] bo'lsa, ", file('3-ishga-tushirish.bat'),
-        ' ni oching va oynasini yopmang.')),
-    h('p', { class: 'dim' }, "Robot ulansa, bu sahifa o'zi yangilanadi."));
+      robotLink() ? h('li', {}, "O'sha kompyuterda shu panelni oching. ", robotLink(), ' va papkaga oching (Extract All).', secret)
+        : h('li', {}, 'Panel bilan birga yuklab olgan ', file('robot'), " papkasini o'sha kompyuterga ko'chiring. ", iniLink(),
+          " va uni shu papkaga qo'ying.", secret),
+      h('li', {}, 'Papkadagi ', file('1-ornatish.bat'), " ni ishga tushiring. Qolganini o'zi qiladi: kerakli dasturlarni o'rnatadi, "
+        + 'MT5 ga ulanishni tekshiradi va robotni ochadi. Robot oynasini yopmang. Windows «Windows protected your PC» desa, '
+        + 'More info > Run anyway ni bosing.')),
+    h('p', { class: 'dim' }, "Robot ulansa, bu sahifa o'zi yangilanadi. Ulanmasa, ", file('2-tekshirish.bat'), ' sababini aytadi.'));
 }
 
-const robotLink = () => {
-  const zip = document.body.dataset.robot; // panel ZIP'dan ochilgan bo'lsa, robot dasturi ham shu yerda turadi
-  return zip && h('a', { href: zip, download: 'oltin-robot.zip' }, 'Robot dasturini yuklab oling');
-};
+/** Kaliti ichida turgan robot dasturi. Yangilash uchun kalitsizi beriladi: kompyuterdagi sozlama.ini almashib ketmasin. */
+const robotLink = (href = 'api.php?q=robot') => document.body.dataset.robot // panel ZIP siz qo'yilgan bo'lsa, robot dasturi yo'q
+  && h('a', { href, download: 'oltin-robot.zip' }, 'Robot dasturini yuklab oling');
 
 const iniLink = () => h('a', { href: 'api.php?q=sozlama_ini', download: 'sozlama.ini' }, 'sozlama.ini faylini yuklab oling');
 
@@ -622,8 +622,8 @@ function settings() {
     h('section', {}, h('h2', {}, 'Robotni ulash'),
       h('p', {}, S.data.seen ? `Robot oxirgi marta ${span(silence())} oldin ulangan${status().version ? `, versiyasi ${status().version}` : ''}.`
         : 'Robot hali ulanmagan.'),
-      robotLink() && h('p', {}, robotLink(), ". Robotni boshqa kompyuterga o'rnatganda kerak bo'ladi."),
-      h('p', {}, iniLink(), ". Uni robot papkasiga qo'ying va hech kimga bermang."),
+      robotLink() && h('p', {}, robotLink(), ". Boshqa kompyuterga o'rnatganda kerak bo'ladi, kaliti ichida."),
+      h('p', {}, iniLink(), ". Kalit yangilansa, robot papkasidagi eskisini shunga almashtiring. Uni hech kimga bermang."),
       h('button', { onclick: () => ask({ title: 'Yangi kalit yaratish', yes: 'Yangi kalit yaratish', danger: true, password: 'Panel paroli',
         text: "Robotdagi eski sozlama.ini ishlamay qoladi. Keyin yangisini yuklab olib, robot papkasiga qo'ying.",
         run: (parol) => send('kalit', { parol }).then(() => toast("Yangi kalit yaratildi. Endi sozlama.ini ni qayta yuklab oling")) }) },

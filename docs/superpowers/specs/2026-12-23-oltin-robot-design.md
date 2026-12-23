@@ -7,7 +7,7 @@ Sana: 2026-12-23
 Foydalanuvchi "Oltin (XAUUSD) savdo qo'llanmasi" (100 strategiya, 50 indikator,
 risk menejment) asosida Exness MT5 demo hisobida o'zi savdo qiladigan tizim
 so'radi. Boshqaruv to'liq web-hostingda bo'lsin, dastur Python va PHP'da yozilsin.
-Keyingi so'rovi: haqiqiy bozorda ham ishlasin.
+Keyingi so'rovlari: haqiqiy bozorda ham ishlasin, PHP da o'rnatiladigan holatga kelsin.
 
 ## Nima uchun aynan shunday
 
@@ -26,6 +26,7 @@ ko'ra bu yo'l tanlanmadi:
 | **Tanlandi:** Python robot (Windows + MT5) va PHP panel (hosting) | Rasmiy kutubxona, port ochish shart emas, hosting oddiy bo'lsa ham yetadi | Windows kompyuter yoki VPS doim yoniq turishi kerak |
 | MT5 ichidagi EA (MQL5) | MT5 testeri tayyor | Foydalanuvchi Python va PHP so'radi |
 | Exness API | MT5'siz ishlaydi | Berilgan MT5 hisobi ulanmaydi, boshqa hisob va shaxsni tasdiqlash kerak |
+| Bulut xizmati ([MetaApi](https://metaapi.cloud/docs/client/)) | Windows kerak emas, PHP dan ham chaqirsa bo'ladi | Pullik, MT5 parolini begona serverga berish kerak |
 
 ## Tuzilishi
 
@@ -86,6 +87,17 @@ ko'ra bu yo'l tanlanmadi:
 - Holat, limitlar, ochiq savdolar, jurnal (CSV), strategiyalarni yoqish, sozlamalar,
   testni ishga tushirish, bitta savdoni yopish, hammasini yopib to'xtatish.
 - Telefonda qulay, o'zbekcha, tashqi CDN'siz.
+
+**O'rnatish**
+- Panel bitta `install.php` bilan o'rnatiladi va yangilanadi. U hostingni tekshiradi, fayllarni yozadi, parol formasini
+  307 javobi bilan panelning o'ziga uzatadi. Panel ochilgach, o'rnatgichni o'chiradi. PHP yoza olmaydigan hosting uchun
+  ZIP qoladi.
+- O'rnatgich kodi ochiq matn, panel fayllari uning oxirida JSON bo'lib turadi: kodlangan yoki siqilgan PHP ni hosting
+  antiviruslari zararli deb o'ylashi mumkin. Fayl PHP 5 da ham ochilib, eski versiya haqida ayta oladi.
+- Robot ZIP ini panel faqat kirgan odamga va maxfiy kaliti bilan beradi. Yangilash uchun kalitsizi beriladi: kompyuterdagi
+  `sozlama.ini` almashsa, haqiqiy hisobga berilgan ruxsat yo'qolardi.
+- `1-ornatish.bat` ishni oxirigacha olib boradi: dasturlar, tekshiruv (xato tuzatilguncha kutadi), sinov savdosi, kompyuter
+  yoqilganda ochilish, robotning o'zi. Savdoni baribir odam panelda boshlaydi.
 
 **Xavfsizlik**
 - Haqiqiy hisobga ruxsat faqat robot turgan kompyuterdagi faylda beriladi, paneldan

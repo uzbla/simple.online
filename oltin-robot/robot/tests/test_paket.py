@@ -10,13 +10,14 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from panel_server import HOSTING, Brauzer, PanelServer
+from panel_server import HOSTING, PAROL, Brauzer, PanelServer
 
 from oltin_robot import VERSION
 
 ROBOT = Path(__file__).resolve().parents[1]
 LOYIHA = ROBOT.parent
 BATLAR = ["1-ornatish.bat", "2-tekshirish.bat", "3-ishga-tushirish.bat"]
+php = pytest.mark.skipif(shutil.which("php") is None, reason="PHP o'rnatilmagan")
 
 sys.path.insert(0, str(LOYIHA))
 import yigish  # noqa: E402
@@ -89,26 +90,58 @@ def test_tayyor_zip_eskirib_qolmagan(panel, robot):
     assert farq == [], "Kod o'zgargan: python3 yigish.py"
 
 
-@pytest.mark.skipif(shutil.which("php") is None, reason="PHP o'rnatilmagan")
-def test_zipdan_ochilgan_panel_va_robot_bir_biriga_ulanadi(tmp_path, panel):
-    """Foydalanuvchining yo'li: ZIP hostingda ochiladi, robot paneldan yuklanadi, sozlama.ini yoniga qo'yiladi."""
+@pytest.fixture
+def server(tmp_path):
+    """Hosting: ZIP ochilgan, egasi parol qo'ygan."""
     with zipfile.ZipFile(io.BytesIO(yigish.panel_zip())) as z:
         z.extractall(tmp_path / "zip")
-    server = PanelServer(tmp_path, tmp_path / "zip" / "oltin")
-    try:
-        egasi = Brauzer(server)
-        egasi.install()
-        assert 'data-robot="oltin-robot.zip?v=' in egasi.get("").text
-        with zipfile.ZipFile(io.BytesIO(egasi.get("oltin-robot.zip").body)) as z:
-            z.extractall(tmp_path / "kompyuter")
-        (tmp_path / "kompyuter" / "sozlama.ini").write_bytes(egasi.get("api.php?q=sozlama_ini").body)
-        yopiq = {"https_proxy": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9"}  # test internetga chiqmasin
-        r = subprocess.run([sys.executable, "-m", "oltin_robot", "tekshir"], cwd=tmp_path / "kompyuter", timeout=60,
-                           env={**os.environ, **yopiq}, capture_output=True, encoding="utf-8")
-        assert "[OK]      Panel bilan aloqa bor" in r.stdout and r.stderr == ""
-        assert server.php_errors() == ""
-    finally:
-        server.stop()
+    s = PanelServer(tmp_path, tmp_path / "zip" / "oltin")
+    s.egasi = Brauzer(s)
+    s.egasi.install()
+    yield s
+    xatolar = s.php_errors()
+    s.stop()
+    assert xatolar == ""
+
+
+@php
+def test_paneldan_olingan_robot_unga_ulanadi(tmp_path, server):
+    """Foydalanuvchining yo'li: panelni o'rnatadi, robotni paneldan yuklab, ochadi. Boshqa fayl ko'chirish yo'q."""
+    assert 'data-robot="oltin-robot.zip?v=' in server.egasi.get("").text
+    with zipfile.ZipFile(io.BytesIO(server.egasi.get("api.php?q=robot").body)) as z:
+        z.extractall(tmp_path / "kompyuter")
+    yopiq = {"https_proxy": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9"}  # test internetga chiqmasin
+    r = subprocess.run([sys.executable, "-m", "oltin_robot", "tekshir"], cwd=tmp_path / "kompyuter", timeout=60,
+                       env={**os.environ, **yopiq}, capture_output=True, encoding="utf-8")
+    assert "[OK]      Panel bilan aloqa bor" in r.stdout and r.stderr == ""
+
+
+@php
+def test_robot_zip_ichida_shu_panelning_kaliti_bor(tmp_path, server, robot):
+    egasi = server.egasi
+    r = egasi.get("api.php?q=robot")
+    assert r.status == 200 and r.headers["Content-Type"] == "application/zip" and "no-store" in r.headers["Cache-Control"]
+    assert 'filename="oltin-robot.zip"' in r.headers["Content-Disposition"]
+    assert int(r.headers["Content-Length"]) == len(r.body)
+    sozlama = egasi.get("api.php?q=sozlama_ini").body
+    assert b"kalit = " in sozlama and ichi(r.body) == robot | {"sozlama.ini": sozlama}
+    with zipfile.ZipFile(io.BytesIO(r.body)) as z:
+        yoshi = time.time() - time.mktime((*z.getinfo("sozlama.ini").date_time, 0, 0, -1))
+        assert abs(yoshi) < 15 * 3600  # sanasi yaroqli va bugungi (hosting boshqa vaqt mintaqasida bo'lishi mumkin)
+    if shutil.which("unzip"):  # Python'nikidan boshqa dastur ham xatosiz ochsin
+        (tmp_path / "robot.zip").write_bytes(r.body)
+        assert subprocess.run(["unzip", "-tq", tmp_path / "robot.zip"], capture_output=True).returncode == 0
+    egasi.do("kalit", parol=PAROL)
+    assert ichi(egasi.get("api.php?q=robot").body)["sozlama.ini"] not in (sozlama, b"")
+
+
+@php
+def test_robot_kaliti_begonaga_berilmaydi(server):
+    r = Brauzer(server).get("api.php?q=robot")
+    assert r.status == 401 and b"PK" not in r.body
+    (server.root / "oltin-robot.zip").unlink()
+    r = server.egasi.get("api.php?q=robot")
+    assert r.status == 404 and "install.php" in r.json["matn"]
 
 
 # --- .bat fayllar: Windows'siz tekshirib bo'ladigan qismi ------------------------------------------
@@ -128,13 +161,25 @@ def test_bat_fayl_windows_tushunadigan_holda(nom):
 
 
 def test_bat_fayllar_mavjud_buyruqni_chaqiradi():
-    matn = "".join((ROBOT / b).read_text() for b in BATLAR)
-    assert set(re.findall(r"-m oltin_robot (.+?)\s*(?:\|\||$)", matn, re.M)) == {"tekshir", "tekshir --savdo", "ishga"}
+    buyruqlar = re.findall(r"-m oltin_robot (.+?)\s*(?:\|\||$)", "".join((ROBOT / b).read_text() for b in BATLAR), re.M)
+    assert set(buyruqlar) == {"tayyorla", "tekshir", "tekshir --savdo", "ishga"}
+
+
+def test_ornatuvchi_robotni_ozi_ochadi():
+    """Tekshiruvdan o'tmasa, robot ochilmaydi. "call" siz: ochiq oyna ustidan yangilansa, cmd eski faylga qaytmaydi."""
+    qatorlar = (ROBOT / "1-ornatish.bat").read_text().splitlines()
+    i = qatorlar.index("%VPY% -m oltin_robot tayyorla || goto tamom")
+    assert qatorlar[i + 1] == '".\\3-ishga-tushirish.bat"' and (ROBOT / "3-ishga-tushirish.bat").exists()
+    kutubxona = next(n for n, q in enumerate(qatorlar) if '-c "import MetaTrader5"' in q)
+    assert qatorlar.index(":tayyor") < i and kutubxona < i
 
 
 def test_yoriqnomadagi_fayl_nomlari_haqiqiy():
-    nomlar = set(re.findall(r"\d-[\w-]+\.bat", (HOSTING / "assets" / "app.js").read_text()))
-    assert nomlar == set(BATLAR)
+    readme = (LOYIHA / "README.md").read_text()
+    for matn in (readme, (HOSTING / "assets" / "app.js").read_text()):
+        assert set(re.findall(r"\d-[\w-]+\.bat", matn)) == set(BATLAR)
+    havolalar = re.findall(r"\]\((?!https?:|#)(.+?)\)", readme)
+    assert {"install.php", "oltin-panel.zip"} < set(havolalar) and all((LOYIHA / x).exists() for x in havolalar)
 
 
 @pytest.mark.parametrize("python, mos", [("python3.13", True), ("python3.12", True), ("python3.11", True)])

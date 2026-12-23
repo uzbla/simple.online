@@ -32,7 +32,7 @@ class Javob:
 
 
 class PanelServer:
-    def __init__(self, folder: Path, hosting: Path = HOSTING):
+    def __init__(self, folder: Path, hosting: Path = HOSTING, php: tuple = (), umask: int = -1):
         self.root = folder / "robot"
         shutil.copytree(hosting, self.root, ignore=shutil.ignore_patterns("*.sqlite*", "baza.php"))
         with socket.socket() as s:
@@ -40,8 +40,9 @@ class PanelServer:
             self.port = s.getsockname()[1]
         self.log = open(folder / "php.log", "w+")
         self.proc = subprocess.Popen(
-            ["php", "-d", "display_errors=0", "-d", "log_errors=1", "-S", f"127.0.0.1:{self.port}", "-t", str(folder)],
-            stdout=self.log, stderr=self.log, env={**os.environ, "PHP_CLI_SERVER_WORKERS": "4"}, start_new_session=True)
+            ["php", *php, "-d", "display_errors=0", "-d", "log_errors=1", "-S", f"127.0.0.1:{self.port}", "-t", str(folder)],
+            stdout=self.log, stderr=self.log, env={**os.environ, "PHP_CLI_SERVER_WORKERS": "4"}, start_new_session=True,
+            umask=umask)
         for _ in range(100):
             try:
                 socket.create_connection(("127.0.0.1", self.port), 0.2).close()

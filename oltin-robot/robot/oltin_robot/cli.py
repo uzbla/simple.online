@@ -1,9 +1,11 @@
-"""Buyruqlar: ishga (savdo), tekshir (hammasi joyidami), yukla (tarix), test (strategiyalarni tarixda sinash)."""
+"""Buyruqlar: ishga (savdo), tayyorla (birinchi ochilishga tayyorlash), tekshir (hammasi joyidami), yukla (tarix),
+test (strategiyalarni tarixda sinash)."""
 from __future__ import annotations
 
 import argparse
 import contextlib
 import logging
+import os
 import queue
 import sqlite3
 import sys
@@ -24,6 +26,7 @@ from .news import Calendar, download
 from .panel import PanelSync
 from .runner import Runner
 from .selfcheck import Checklist, check_mt5, trial_trade
+from .sessions import market_open
 from .settings import Settings
 from .store import Store
 from .tester import Tester
@@ -47,18 +50,27 @@ class Console:
     def _run(self, write) -> None:
         while (line := self._lines.get()) is not None:
             write(line)
+            self._lines.task_done()
 
     def __call__(self, text: str) -> None:
         self._lines.put(text)
+
+    def ask(self, question: str) -> str:
+        """Savol berib, javobni kutadi. Navbatdagi qatorlar savoldan oldin chiqib bo'ladi."""
+        self._lines.join()
+        try:
+            return input(question)
+        except EOFError:  # javob beradigan odam yo'q
+            raise KeyboardInterrupt from None
 
     def close(self) -> None:
         self._lines.put(None)
         self._thread.join(2)
 
 
-def main(argv=None, *, mt5=None, out=None, sleep=time.sleep, clock=time.time, fetch=download) -> int:
+def main(argv=None, *, mt5=None, out=None, ask=None, sleep=time.sleep, clock=time.time, fetch=download) -> int:
     p = argparse.ArgumentParser(prog="oltin_robot", description=__doc__)
-    p.add_argument("buyruq", choices=("ishga", "tekshir", "yukla", "test"))
+    p.add_argument("buyruq", choices=("ishga", "tayyorla", "tekshir", "yukla", "test"))
     p.add_argument("kalitlar", nargs="*", help="test uchun: 28:M15 1:H1 ... (bo'sh bo'lsa hammasi)")
     p.add_argument("--savdo", action="store_true", help="tekshir: demo hisobda 0.01 lotlik sinov savdosini ham qilish")
     p.add_argument("--sozlama", default="sozlama.ini")
@@ -66,10 +78,15 @@ def main(argv=None, *, mt5=None, out=None, sleep=time.sleep, clock=time.time, fe
     screen = out or Console()
     tools = {"out": screen, "sleep": sleep, "clock": clock, "fetch": fetch}
     try:
+        if args.buyruq == "tayyorla":
+            prepare(Path(args.sozlama), mt5, ask or screen.ask, **tools)
+            return 0
         config = Config.load(args.sozlama)
         if args.buyruq == "tekshir":
-            return 0 if check(config, mt5, args.savdo, **tools) else 1
-        if args.buyruq == "ishga":
+            if not check(config, mt5, args.savdo, **tools):
+                return 1
+            screen("Hammasi tayyor. Endi robotni ishga tushirishingiz mumkin.")
+        elif args.buyruq == "ishga":
             start(config, mt5, **tools)
         elif args.buyruq == "yukla":
             fetch_history(config, mt5, **tools)
@@ -80,7 +97,7 @@ def main(argv=None, *, mt5=None, out=None, sleep=time.sleep, clock=time.time, fe
         screen(str(e))
         return SETUP if isinstance(e, SetupError) else 1
     except KeyboardInterrupt:
-        return 0
+        return int(args.buyruq == "tayyorla")  # 1-ornatish.bat 0 olsa, robotni ochib yuboradi
     finally:
         if out is None:
             screen.close()
@@ -238,8 +255,9 @@ def _wait_for_mt5(broker: MT5Broker, config: Config, link: Link, out, sleep) -> 
 # --- tekshir ---------------------------------------------------------------------------------
 
 
-def check(config: Config, mt5, trade: bool, *, out, sleep, clock, fetch) -> bool:
-    log = Checklist(out)
+def check(config: Config, mt5, trade: bool, *, out, sleep, clock, fetch) -> MT5Broker | None:
+    """Hammasini tekshiradi. Xato bo'lmasa, ulangan brokerni qaytaradi."""
+    log, broker = Checklist(out), None
     try:
         Link(config.url, config.key).exchange({"ping": True})
         log.ok("Panel bilan aloqa bor, kalit va kompyuter soati to'g'ri")
@@ -250,6 +268,7 @@ def check(config: Config, mt5, trade: bool, *, out, sleep, clock, fetch) -> bool
         log.ok(f"Taqvim olindi: shu hafta dollar bo'yicha {len(news.events)} ta muhim yangilik")
     else:
         log.warn("Yangiliklar taqvimi hozir olinmadi. Robot yangiliklar odatiy chiqadigan soatlarda savdo ochmaydi")
+    out("MT5 ga ulanyapman. U yopiq bo'lsa, ochilishi bir daqiqagacha cho'zilishi mumkin...")
     try:
         broker = check_mt5(mt5 or load_mt5(), config, log, clock=clock, sleep=sleep)
         if trade and broker:
@@ -257,9 +276,60 @@ def check(config: Config, mt5, trade: bool, *, out, sleep, clock, fetch) -> bool
     except SetupError as e:
         log.fail(str(e))
     out("")
-    out(f"{log.failed} ta xato bor. Yuqoridagi [XATO] qatorlarida nima qilish kerakligi yozilgan." if log.failed else
-        "Hammasi tayyor. Endi robotni ishga tushirishingiz mumkin.")
+    if log.failed:
+        out(f"{log.failed} ta xato bor. Yuqoridagi [XATO] qatorlarida nima qilish kerakligi yozilgan.")
+        return None
+    return broker
+
+
+# --- tayyorla --------------------------------------------------------------------------------
+
+
+def prepare(path: Path, mt5, ask, *, out, **tools) -> None:
+    """1-ornatish.bat ning oxirgi qadami: xatolar tuzatilguncha kutadi, keyin robotni ochishga tayyorlaydi."""
+    while not _ready(path, mt5, ask, out=out, **tools):
+        ask("Xatoni tuzating va Enter ni bosing, yana tekshiraman. ")
+        out("")
+    autostart(path.resolve().parent, ask, out)
+    out("Endi robot ochiladi. Savdoni panelda boshlaysiz, bu oynani yopmang.")
+
+
+def _ready(path: Path, mt5, ask, *, out, sleep, clock, fetch) -> bool:
+    log = Checklist(out)
+    try:
+        broker = check(Config.load(path), mt5, False, out=out, sleep=sleep, clock=clock, fetch=fetch)
+        if broker is None:
+            return False
+        if broker.account().demo and market_open(broker.now()) and _yes(
+                ask, "Demo hisobda 0.01 lotlik sinov savdosi ham qilinsinmi? U darhol yopiladi."):
+            trial_trade(broker, log, sleep)
+    except (SetupError, BrokerError) as e:
+        log.fail(str(e))
     return not log.failed
+
+
+def _yes(ask, question: str) -> bool:
+    while (answer := ask(f"{question} [h = ha, y = yo'q] ").strip().lower()[:1]) not in ("h", "y"):
+        pass
+    return answer == "h"
+
+
+def autostart(folder: Path, ask, out) -> None:
+    """Windows ochilganda robot ham ochilsin: Startup papkasiga 3-ishga-tushirish.bat ni ochadigan fayl qo'yiladi."""
+    file = Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs/Startup/oltin-robot.bat"
+    if not file.parent.is_dir():
+        return
+    target = str(folder / "3-ishga-tushirish.bat").replace("%", "%%")
+    body = f'@echo off\r\nchcp 65001 >nul\r\n"{target}"\r\n'.encode()
+    try:
+        if file.is_file() and file.read_bytes() == body:
+            out("Kompyuter yoqilganda robot o'zi ochiladi.")
+        elif _yes(ask, "Kompyuter yoqilganda robot o'zi ochilsinmi?"):
+            file.write_bytes(body)
+            out("Tayyor. Bekor qilish uchun Win + R ni bosib, shell:startup deb yozing va oltin-robot.bat ni o'chiring.")
+    except OSError as e:
+        out(f"[DIQQAT]  Yozib bo'lmadi: {e.strerror}. Buni qo'lda qilsa bo'ladi: Win + R ni bosib, shell:startup deb yozing "
+            "va ochilgan papkaga 3-ishga-tushirish.bat ning yorlig'ini qo'ying.")
 
 
 # --- yukla va test ------------------------------------------------------------------------------

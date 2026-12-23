@@ -1,5 +1,6 @@
 @echo off
-rem Robot uchun kerakli dasturlarni shu papkaning o'ziga (.venv) o'rnatadi. Qayta ishga tushirilsa, yangidan o'rnatadi.
+rem Robot uchun kerakli dasturlarni shu papkaning o'ziga (.venv) o'rnatadi, hammasini tekshiradi va robotni ochadi.
+rem Qayta ishga tushirilsa, yangidan o'rnatadi.
 setlocal
 chcp 65001 >nul
 title Oltin robot: o'rnatish
@@ -36,9 +37,11 @@ echo MetaTrader5 yangi numpy bilan ochilmadi, eskirog'i sinab ko'rilmoqda...
 
 :tayyor
 echo.
-echo Hammasi o'rnatildi.
-if not exist "sozlama.ini" echo Endi paneldan sozlama.ini ni yuklab olib, shu papkaga qo'ying.
-echo Keyin MT5 ni oching va 2-tekshirish.bat ni ishga tushiring.
+echo Hammasi o'rnatildi. Endi panel, MT5 va hisob tekshiriladi.
+echo.
+rem Robot "call" siz ochiladi: shu oyna ochiq turganda fayllar yangilansa, cmd eski joyiga qaytib adashmaydi.
+%VPY% -m oltin_robot tayyorla || goto tamom
+".\3-ishga-tushirish.bat"
 goto tamom
 
 :zip

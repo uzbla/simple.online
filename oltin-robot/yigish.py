@@ -1,15 +1,18 @@
-"""Hostingga yuklanadigan oltin-panel.zip ni yasaydi. Ichida panel va paneldan yuklab olinadigan robot dasturi bor.
+"""Hostingga yuklanadigan fayllarni yasaydi: install.php va oltin-panel.zip.
 
-Ishlatish: python3 yigish.py
+Ikkalasining ichida ham bir narsa bor: panel va paneldan yuklab olinadigan robot dasturi. install.php o'zi o'rnatadi,
+ZIP esa PHP papkaga yoza olmaydigan hostinglar uchun. Ishlatish: python3 yigish.py
 """
+import base64
+import hashlib
 import io
+import json
 import time
 import zipfile
 import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-READY = ROOT / "oltin-panel.zip"
 ROBOT = ("*.bat", "requirements.txt", "oltin_robot/**/*.py")
 PANEL = ("*.php", "assets/*", "lib/*", "data/.htaccess", "data/index.html")
 
@@ -39,13 +42,26 @@ def _zip(files: dict[str, bytes]) -> bytes:
     return out.getvalue()
 
 
+def panel_files() -> dict[str, bytes]:
+    return _files(ROOT / "hosting", PANEL) | {"oltin-robot.zip": _zip(_files(ROOT / "robot", ROBOT))}
+
+
 def panel_zip() -> bytes:
     """Hamma narsa bitta «oltin» papkasida: saytning o'z fayllariga tegmaydi."""
-    files = _files(ROOT / "hosting", PANEL)
-    files["oltin-robot.zip"] = _zip(_files(ROOT / "robot", ROBOT))
-    return _zip({f"oltin/{name}": body for name, body in files.items()})
+    return _zip({f"oltin/{name}": body for name, body in panel_files().items()})
+
+
+def installer() -> bytes:
+    """ornatgich.php va uning oxirida panel fayllari: bitta qatorda nazorat xeshi, bittasida JSON.
+
+    Kod ochiq matn bo'lib turadi: base64 ichiga yashirilgan PHP ni hostingning antivirusi zararli deb o'ylashi mumkin.
+    """
+    names = sorted(files := panel_files(), key=lambda name: (name != "index.php", name))
+    data = json.dumps({n: [base64.b64encode(files[n]).decode()] if n.endswith(".zip") else files[n].decode() for n in names})
+    return (ROOT / "ornatgich.php").read_bytes() + f"{hashlib.md5(data.encode()).hexdigest()}\n{data}\n".encode()
 
 
 if __name__ == "__main__":
-    READY.write_bytes(panel_zip())
-    print(f"{READY.name}: {READY.stat().st_size / 1024:.0f} KB")
+    for name, body in (("install.php", installer()), ("oltin-panel.zip", panel_zip())):
+        (ROOT / name).write_bytes(body)
+        print(f"{name}: {len(body) / 1024:.0f} KB")

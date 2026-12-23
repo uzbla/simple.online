@@ -71,6 +71,13 @@ class Kompyuter:
         return self.buyruq("ishga", sleep=sleep)
 
 
+class Namuna:
+    """Faqat konsol oynasi, server va MT5 siz."""
+
+    def __init__(self):
+        self.qatorlar = []
+
+
 @pytest.fixture
 def k(tmp_path):
     x = Kompyuter(tmp_path)
@@ -85,6 +92,7 @@ def test_tekshir_hammasi_joyida(k):
     assert k.buyruq("tekshir") == 0
     assert "[OK]      Panel" in k.matn and "Taqvim" in k.matn and "XAUUSDm" in k.matn and "[XATO]" not in k.matn
     assert "Hammasi tayyor" in k.matn
+    assert k.matn.index("Taqvim") < k.matn.index("MT5 ga ulanyapman") < k.matn.index("MT5 hisobi")  # MT5 sekin ochiladi
     assert k.egasi.holat()["seen"] == 0  # tekshirish paneldagi holatga tegmaydi
     assert "1234567" not in k.matn and Config.load(k.papka / "sozlama.ini").key not in k.matn
 
@@ -119,6 +127,128 @@ def test_metatrader_kutubxonasi_yoq(k, monkeypatch):
     monkeypatch.setitem(sys.modules, "MetaTrader5", None)
     assert k.buyruq("ishga", mt5=None) == cli.SETUP
     assert "Windows" in k.matn and "MetaTrader5" in k.matn
+
+
+# --- tayyorla: 1-ornatish.bat shu bilan tugaydi, keyin robot ochiladi ------------------------
+
+
+class Odam:
+    """Oyna oldidagi odam: savollarga navbat bilan javob beradi. Javob o'rnida funksiya bo'lsa, avval shu ishni qiladi."""
+
+    def __init__(self, k, *javoblar):
+        self.k, self.javoblar = k, list(javoblar)
+
+    def __call__(self, savol):
+        self.k.qatorlar.append(savol)
+        soz, javob = self.javoblar.pop(0)
+        assert soz in savol, savol
+        return javob if isinstance(javob, str) else javob() or ""
+
+
+@pytest.fixture
+def startup(tmp_path, monkeypatch):
+    """Windows ochilganda ishga tushadigan fayllar papkasi."""
+    papka = tmp_path / "AppData" / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
+    papka.mkdir(parents=True)
+    monkeypatch.setenv("APPDATA", str(tmp_path / "AppData"))
+    return papka / "oltin-robot.bat"
+
+
+def test_tayyorla_hammasini_ketma_ket_qiladi(k, startup):
+    odam = Odam(k, ("sinov savdosi", "h"), ("o'zi ochilsinmi", " Ha "))
+    assert k.buyruq("tayyorla", ask=odam) == 0 and odam.javoblar == []
+    assert "[OK]      Panel" in k.matn and "XAUUSDm" in k.matn and "[XATO]" not in k.matn
+    assert "Savdo ochildi" in k.matn and "Savdo yopildi" in k.matn and k.mt5.sim.positions() == []
+    assert str(k.papka / "3-ishga-tushirish.bat") in startup.read_text(encoding="utf-8")
+    assert "oynani yopmang" in k.qatorlar[-1]
+
+
+def test_tayyorla_xato_tuzatilguncha_kutadi(k, startup):
+    """Odam xatoni o'qiydi, tuzatadi va Enter ni bosadi. Qaytadan o'rnatish shart emas."""
+    ini, chetda = k.papka / "sozlama.ini", k.papka / "yuklamalar"
+    ini.rename(chetda)
+    k.mt5.terminal.trade_allowed = False
+    odam = Odam(k, ("Enter", lambda: chetda.rename(ini) and None),
+                ("Enter", lambda: setattr(k.mt5.terminal, "trade_allowed", True)),
+                ("sinov savdosi", "nima?"), ("sinov savdosi", "y"), ("o'zi ochilsinmi", "yo'q"))
+    assert k.buyruq("tayyorla", ask=odam) == 0 and odam.javoblar == []
+    assert "[XATO]    sozlama.ini topilmadi" in k.matn and "Algo Trading" in k.matn and k.matn.count("Hammasi tayyor") <= 1
+    assert "Savdo ochildi" not in k.matn and not startup.exists()
+
+
+def test_tayyorla_sinov_savdosi_otmasa_ham_kutadi(k, startup):
+    k.mt5.next_codes = [10017]
+    odam = Odam(k, ("sinov savdosi", "h"), ("Enter", ""), ("sinov savdosi", "h"), ("o'zi ochilsinmi", "y"))
+    assert k.buyruq("tayyorla", ask=odam) == 0 and odam.javoblar == []
+    assert k.matn.count("[XATO]    Sinov savdosi") == 1 and "Savdo yopildi" in k.matn
+
+
+def test_tayyorla_toxtatilsa_robot_ochilmaydi(k, startup):
+    """1-ornatish.bat faqat 0 qaytsa robotni ochadi."""
+    k.mt5.terminal.trade_allowed = False
+
+    def ctrl_c(savol):
+        raise KeyboardInterrupt
+
+    assert k.buyruq("tayyorla", ask=ctrl_c) == 1 and not startup.exists()
+
+
+def test_tayyorla_haqiqiy_hisobda_sinov_savdosini_taklif_qilmaydi(k, startup):
+    ini = k.papka / "sozlama.ini"
+    ini.write_text(ini.read_text(encoding="utf-8").replace("haqiqiy_hisob = yo'q", "haqiqiy_hisob = ha"), encoding="utf-8")
+    k.mt5.account.trade_mode = 2
+    odam = Odam(k, ("o'zi ochilsinmi", "y"))
+    assert k.buyruq("tayyorla", ask=odam) == 0 and odam.javoblar == [] and "HAQIQIY PUL" in k.matn
+
+
+def test_tayyorla_bozor_yopiq_bolsa_sinov_savdosini_taklif_qilmaydi(k, startup):
+    odam = Odam(k, ("o'zi ochilsinmi", "y"))
+    assert k.buyruq("tayyorla", ask=odam, clock=lambda: utc(2026, 1, 17, 10)) == 0 and odam.javoblar == []  # shanba
+
+
+def test_avtomatik_ochilish_fayli_windows_tushunadigan_holda(tmp_path, startup):
+    papka, k = tmp_path / "Робот 100% & (2)", Namuna()
+    cli.autostart(papka, Odam(k, ("o'zi ochilsinmi", "h")), k.qatorlar.append)
+    # "call" bo'lsa, cmd yo'ldagi foiz belgisini ikkinchi marta ochib, papkani topolmay qoladi
+    yol = str(papka / "3-ishga-tushirish.bat").replace("%", "%%")
+    assert startup.read_bytes() == f'@echo off\r\nchcp 65001 >nul\r\n"{yol}"\r\n'.encode()
+    assert "shell:startup" in k.qatorlar[-1]
+    k.qatorlar.clear()
+    cli.autostart(papka, Odam(k), k.qatorlar.append)  # yoqilgan bo'lsa, qayta so'ramaydi
+    assert len(k.qatorlar) == 1 and "o'zi ochiladi" in k.qatorlar[0]
+    cli.autostart(tmp_path / "yangi", Odam(k, ("o'zi ochilsinmi", "h")), k.qatorlar.append)  # papka ko'chirilgan
+    assert "yangi" in startup.read_text(encoding="utf-8") and "100" not in startup.read_text(encoding="utf-8")
+
+
+def test_avtomatik_ochilishni_yozib_bolmasa_robot_baribir_ochiladi(tmp_path, startup):
+    startup.mkdir()  # yozish xatosi
+    k = Namuna()
+    cli.autostart(tmp_path, Odam(k, ("o'zi ochilsinmi", "h")), k.qatorlar.append)
+    assert "[DIQQAT]" in k.qatorlar[-1] and "shell:startup" in k.qatorlar[-1]
+
+
+def test_windows_bolmasa_avtomatik_ochilish_soralmaydi(tmp_path, monkeypatch):
+    monkeypatch.delenv("APPDATA", raising=False)
+    k = Namuna()
+    cli.autostart(tmp_path, Odam(k), k.qatorlar.append)
+    assert k.qatorlar == []
+
+
+def test_savol_oldingi_qatorlardan_keyin_chiqadi(monkeypatch):
+    ekran = []
+    konsol = cli.Console(lambda s: (time.sleep(0.05), ekran.append(s)))
+    monkeypatch.setattr("builtins.input", lambda savol: ekran.append(savol) or "h")
+    konsol("a")
+    konsol("b")
+    assert konsol.ask("savol? ") == "h" and ekran == ["a", "b", "savol? "]
+
+    def oyna_yopildi(savol):
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", oyna_yopildi)
+    with pytest.raises(KeyboardInterrupt):  # bo'sh javob deb olinsa, tekshiruv to'xtovsiz qaytarilaverardi
+        konsol.ask("savol? ")
+    konsol.close()
 
 
 # --- ishga ------------------------------------------------------------------------------

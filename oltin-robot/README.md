@@ -27,32 +27,42 @@ MT5 paroli hostingga yuborilmaydi.
 
 ## O'rnatish
 
-### 1. Panelni hostingga qo'yish
+### 1. Panelni hostingga o'rnatish
 
-1. [oltin-panel.zip](oltin-panel.zip) faylini yuklab oling.
-2. cPanel > File Manager > `public_html` ga yuklang (Upload), keyin ustiga o'ng tugmani bosib Extract ni tanlang.
-   `oltin` degan bitta papka paydo bo'ladi, saytingizning boshqa fayllari o'zgarmaydi.
-3. Darhol `https://saytingiz.uz/oltin/` manzilini oching va parol qo'ying. Parolni birinchi ochgan odam qo'yadi, shuning
-   uchun kechiktirmang.
+1. [install.php](install.php) faylini yuklab oling.
+2. cPanel > File Manager > `public_html` ga yuklang (Upload).
+3. Darhol `https://saytingiz.uz/install.php` manzilini oching, panelga parol qo'ying va **O'rnatish** ni bosing. Parolni
+   birinchi ochgan odam qo'yadi, shuning uchun kechiktirmang.
+
+Hosting mos kelmasa, sahifa nima qilish kerakligini aytadi. Panel `https://saytingiz.uz/oltin/` manzilida turadi, uning
+fayllari bitta `oltin` papkasida, saytingizning boshqa fayllari o'zgarmaydi. `install.php` panel ochilgach o'zi o'chadi.
+
+PHP papkaga yoza olmasa yoki hosting antivirusi `install.php` ni o'chirib yuborsa, [oltin-panel.zip](oltin-panel.zip) ni
+o'sha joyga yuklab, ustiga o'ng tugmani bosing, Extract ni tanlang va `https://saytingiz.uz/oltin/` ni oching.
 
 ### 2. Robotni ulash
 
 MT5 turgan kompyuterda panelni oching. U qadamlarni o'zi ko'rsatadi:
 
 1. MT5 ni ochib, demo hisobga kiring. Yuqoridagi **Algo Trading** tugmasi yoqilgan bo'lsin.
-2. Paneldan robot dasturini yuklab oling va papkaga oching (Extract All). Ichidagi `1-ornatish.bat` ni ishga tushiring.
-   Kompyuterda Python bo'lmasa, uni python.org dan o'zi yuklab o'rnatadi.
-3. Paneldan `sozlama.ini` ni yuklab, robot papkasiga qo'ying. Ichida maxfiy kalit bor, uni hech kimga bermang.
-4. `2-tekshirish.bat` ni ishga tushiring. Hammasi `[OK]` bo'lsa, demo hisobda sinov savdosini ham taklif qiladi.
-5. `3-ishga-tushirish.bat` ni oching va oynasini yopmang.
-6. Panelda **Ishga tushirish** ni bosing. Shundan keyingina robot savdo qila boshlaydi.
+2. Paneldan robot dasturini yuklab oling va papkaga oching (Extract All). Ichida maxfiy kalit bor, uni hech kimga bermang.
+3. Papkadagi `1-ornatish.bat` ni ishga tushiring. U hammasini ketma-ket qiladi:
+   - kerakli dasturlarni o'rnatadi, Python bo'lmasa uni python.org dan yuklab oladi;
+   - panel, MT5 va hisobni tekshiradi. Xato bo'lsa, nima qilishni aytadi va tuzatishingizni kutadi;
+   - demo hisobda sinov savdosini taklif qiladi, u darhol yopiladi;
+   - kompyuter yoqilganda robot o'zi ochiladigan qilib qo'yishni taklif qiladi;
+   - robotni ochadi. Uning oynasini yopmang.
+4. Panelda **Ishga tushirish** ni bosing. Shundan keyingina robot savdo qila boshlaydi.
 
-Windows "Windows protected your PC" desa: More info > Run anyway.
+Windows "Windows protected your PC" desa: More info > Run anyway. Keyingi safar robotni `3-ishga-tushirish.bat` bilan
+ochasiz, MT5 yopiq bo'lsa uni robotning o'zi ochadi. Kompyuter uyquga ketmasligi kerak.
 
-### 3. Kompyuter qayta yonganda robot o'zi ochilsin
+### Windows kompyuter bo'lmasa
 
-`Win + R` ni bosing, `shell:startup` deb yozing. Ochilgan papkaga `3-ishga-tushirish.bat` ning yorlig'ini (shortcut)
-qo'ying. MT5 yopiq bo'lsa, robot uni o'zi ochadi. Kompyuter uyquga ketmasligi kerak.
+Windows VPS ijaraga oling: bu masofadagi, doim yoniq turadigan kompyuter. Unga telefondan ham kirsa bo'ladi, Microsoft'ning
+[Windows App](https://www.neowin.net/amp/windows-app-is-now-available-on-android-replaces-remote-desktop/) ilovasi (avvalgi
+nomi Remote Desktop) bilan. Yuqoridagi qadamlarni VPS ichida bajaring. Chiqishda Sign out qilmang, ilovani shunchaki yoping:
+robot ishlab turaveradi.
 
 ## Panel bo'limlari
 
@@ -134,8 +144,9 @@ narx undan o'tib ketgan bo'lsa savdoni yopadi.
 
 Ochiq savdo bo'lsa ham yangilash mumkin: SL brokerda turadi, robot qayta ochilgach savdoni kuzatishda davom etadi.
 
-1. **Panel.** Yangi `oltin-panel.zip` ni o'sha `public_html` ga yuklab, yana Extract qiling. Fayllar almashadi, parol,
-   sozlamalar va savdolar `oltin/data` ichida qoladi.
+1. **Panel.** Yangi `install.php` ni o'sha `public_html` ga yuklab, brauzerda oching va **Yangilash** ni bosing. Parol,
+   sozlamalar va savdolar joyida qoladi. Panel papkasining nomi `oltin` bo'lmasa, `install.php` ni o'sha papkaning ichiga
+   yuklang.
 2. **Robot.** Panelni oching: robot eski bo'lsa, **Holat** da "Robotni yangilang" yozuvi va havola chiqadi. ZIP ni yuklab
    oling, robot oynasini yoping va ZIP ni eski robot papkasining ustiga oching ("Replace the files in the destination").
    `sozlama.ini` va savdolar tarixi joyida qoladi, `1-ornatish.bat` ni qayta ishga tushirish shart emas.
@@ -145,10 +156,13 @@ Ochiq savdo bo'lsa ham yangilash mumkin: SL brokerda turadi, robot qayta ochilga
 
 | Nima ko'rinyapti | Nima qilish kerak |
 |---|---|
+| `install.php` ochilmayapti yoki hostingdan yo'qolib qoldi | Hosting antivirusi ushlagan bo'lishi mumkin. `oltin-panel.zip` bilan o'rnating yoki hosting yordam xizmatidan so'rang |
 | Panel: "Robot javob bermayapti" | Kompyuter yoniqmi, internet bormi, robot oynasi ochiqmi, qarang |
 | "MT5 dasturi robotga javob bermadi" (IPC timeout) | MT5 da hisobga qo'lda kiring. Tools > Options > Expert Advisors bo'limida "Disable algorithmic trading via external Python API" belgisini olib tashlang. MT5 va robotni oddiy usulda oching, birini "Run as administrator" bilan ochmang |
 | "MT5 dasturiga ulanib bo'lmadi" | Kompyuterda bir nechta MT5 bo'lsa, `sozlama.ini` dagi `yol` qatoriga keraklisining `terminal64.exe` yo'lini yozing |
-| "Kalit mos emas" | Paneldan `sozlama.ini` ni qayta yuklab, eskisining o'rniga qo'ying. Nomi aynan `sozlama.ini` bo'lsin |
+| "Kalit mos emas" | Panelning **Sozlama** bo'limidan `sozlama.ini` ni yuklab, robot papkasidagi eskisining o'rniga qo'ying. Nomi aynan `sozlama.ini` bo'lsin |
+| Robot ulanmayapti, sababi noma'lum | `2-tekshirish.bat` ni ishga tushiring, `[XATO]` qatorida nima qilish kerakligi yoziladi |
+| Kompyuter yoqilganda robot o'zi ochilmasin | `Win + R` ni bosing, `shell:startup` deb yozing va `oltin-robot.bat` ni o'chiring |
 | "Kompyuter soati ... daqiqa oldinda" | Windows sozlamalarida vaqtni avtomatik qiling |
 | O'rnatishda "Application Control policy" | Windows 11 dagi Smart App Control kutubxonani to'syapti. Uni o'chirish himoyani pasaytiradi, istamasangiz VPS ishlating |
 | "Haqiqiy pulli hisob ochiq, robotga esa ... ruxsat berilmagan" | Demo hisobga o'ting yoki [haqiqiy hisobni ulang](#haqiqiy-hisobga-otish) |
@@ -173,9 +187,10 @@ Robotning ichki xatolari `robot.log` faylida turadi.
 ## Dasturchi uchun
 
 ```
-hosting/   panel: PHP + SQLite, tashqi kutubxonasiz
-robot/     robot: Python 3.10-3.14, numpy va MetaTrader5
-yigish.py  oltin-panel.zip ni qayta yasaydi, kod o'zgarganda ishga tushiring
+hosting/        panel: PHP + SQLite, tashqi kutubxonasiz
+robot/          robot: Python 3.10-3.14, numpy va MetaTrader5
+ornatgich.php   install.php ning kodi
+yigish.py       install.php va oltin-panel.zip ni qayta yasaydi, kod o'zgarganda ishga tushiring
 ```
 
 ```bash
@@ -188,8 +203,9 @@ ruff check .
 Windows'da robot papkasidan `.venv\Scripts\python -m oltin_robot test 28:M15 1:H1` strategiyani konsolda sinaydi,
 `yukla` esa MT5 dagi tarixni yangidan oladi.
 
-Testlarda MT5 o'rniga uning soxta nusxasi (`tests/soxta_mt5.py`) ishlatiladi. Panel va robot orasidagi aloqa, brauzerdagi
-sahifa va ZIP ichidagi fayllar haqiqiy holida sinaladi. Haqiqiy MT5 ga ulanish va `.bat` fayllar Windows'da tekshirilmagan:
-buni `2-tekshirish.bat` qiladi. Testlardagi narxlar sun'iy, ulardan foyda haqida xulosa chiqarib bo'lmaydi.
+Testlarda MT5 o'rniga uning soxta nusxasi (`tests/soxta_mt5.py`) ishlatiladi. O'rnatgich, panel va robot orasidagi aloqa,
+brauzerdagi sahifa va ZIP ichidagi fayllar haqiqiy holida sinaladi. Uch narsa hali tekshirilmagan: haqiqiy MT5 ga ulanish
+(buni `1-ornatish.bat` foydalanuvchi kompyuterida qiladi), `.bat` fayllarning Windows'da ishlashi va haqiqiy cPanel hosting.
+Testlardagi narxlar sun'iy, ulardan foyda haqida xulosa chiqarib bo'lmaydi.
 
 Dizayn hujjati: [docs/superpowers/specs](../docs/superpowers/specs/2026-12-23-oltin-robot-design.md)

@@ -1,9 +1,13 @@
 """Panel haqiqiy brauzerda: odam nima bossa va ko'rsa, shular tekshiriladi."""
+import base64
+import io
 import json
 import select
 import shutil
 import subprocess
+import sys
 import time
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -11,6 +15,9 @@ from muhit import Muhit
 from panel_server import KATALOG, PAROL, Brauzer, PanelServer, SoxtaRobot, savdo
 
 from oltin_robot import VERSION
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import yigish  # noqa: E402
 
 KERAK = shutil.which("php") and shutil.which("node") and subprocess.run(
     ["node", "-e", "require('playwright')"], capture_output=True).returncode == 0
@@ -167,24 +174,69 @@ def test_parol_qoyiladi_va_robotni_ulash_yoriqnomasi_chiqadi(server, o):
     assert "Ishga tushirish" not in o.matn()  # robot yo'q, tugma hech narsa qilmaydi
 
 
+@pytest.fixture
+def sayt(tmp_path):
+    """Hostingga faqat install.php yuklangan."""
+    (tmp_path / "yuklangan").mkdir()
+    (tmp_path / "yuklangan" / "install.php").write_bytes(yigish.installer())
+    s = PanelServer(tmp_path, tmp_path / "yuklangan")
+    yield s
+    errors = s.php_errors()
+    s.stop()
+    assert errors == ""
+
+
+@pytest.mark.parametrize("oyna, bosish", [(KOMPYUTER, "click"), (TELEFON, "tap"), (KOMPYUTER, "dblclick")])
+def test_install_php_dan_panelgacha(sayt, o, oyna, bosish):
+    o.yangi(**oyna)
+    o("await page.goto(arg)", f"{sayt.url}/install.php")
+    assert "Oltin robot panelini o'rnatish" in o.matn("h1") and "Hosting mos" in o.matn()
+    assert o("return await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)")
+    assert o("return await page.evaluate(() => getComputedStyle(document.body).backgroundColor)") == "rgb(20, 39, 90)"
+    o("""await page.fill('[name=parol]', arg[0]); await page.fill('[name=parol2]', arg[0]);
+         await page.getByRole('button', {name: "O'rnatish"})[arg[1]]()""", [PAROL, bosish])
+    o.kor("Robot hali ulanmagan")
+    assert o("return page.url()") == f"{sayt.url}/oltin/"
+    o("await page.reload(); await page.waitForSelector('#app h1')")  # kirgan holda qoladi
+    assert not (sayt.root / "install.php").exists()
+
+
+def test_install_php_eski_panelni_yangilaydi(sayt, o):
+    fayl = sayt.root / "install.php"
+    o("await page.goto(arg)", f"{sayt.url}/install.php")
+    o("""await page.fill('[name=parol]', arg); await page.fill('[name=parol2]', arg); await page.click('button')""", PAROL)
+    o.kor("Robot hali ulanmagan")
+    eski = sayt.root / "oltin" / "index.php"
+    eski.write_text(eski.read_text().replace(VERSION, "1.0.0"))
+    fayl.write_bytes(yigish.installer())
+    o("await page.goto(arg)", f"{sayt.url}/install.php")
+    assert "Hostingda 1.0.0 versiya turibdi" in o.matn() and VERSION in o.matn()
+    o.bos("Yangilash")
+    o.kor("Robot hali ulanmagan")
+    assert o("return await page.evaluate(() => document.body.dataset.version)") == VERSION and not fayl.exists()
+
+
 def test_robot_dasturi_paneldan_yuklab_olinadi(server, o):
     Brauzer(server).install()
     o.kir(server.url)
     o.kor("Panel bilan birga yuklab olgan robot papkasini")
-    (server.root / "oltin-robot.zip").write_bytes(b"zip")
+    (server.root / "oltin-robot.zip").write_bytes(yigish.panel_files()["oltin-robot.zip"])
     o("await page.reload()")
-    fayl = o("""const [f] = await Promise.all([page.waitForEvent('download'),
-                    page.getByRole('link', {name: 'Robot dasturini yuklab oling'}).click()]);
-                return [f.suggestedFilename(), require('fs').readFileSync(await f.path(), 'utf8')]""")
-    assert fayl == ["oltin-robot.zip", "zip"]
-    o.bolim("Sozlama")
-    assert o("return await page.getByRole('link', {name: 'Robot dasturini yuklab oling'}).count()") == 1
+    for bolim in ("Holat", "Sozlama"):
+        o.bolim(bolim)
+        nomi, xom = o("""const [f] = await Promise.all([page.waitForEvent('download'),
+                             page.getByRole('link', {name: 'Robot dasturini yuklab oling'}).click()]);
+                         return [f.suggestedFilename(), require('fs').readFileSync(await f.path(), 'base64')]""")
+        with zipfile.ZipFile(io.BytesIO(base64.b64decode(xom))) as z:  # kaliti ichida: alohida fayl ko'chirish shart emas
+            assert nomi == "oltin-robot.zip" and {"sozlama.ini", "1-ornatish.bat"} < set(z.namelist())
+    o.bolim("Holat")
+    assert "sozlama.ini" not in o.matn(".guide") and o("return await page.locator('.guide li').count()") == 3
 
 
 @pytest.mark.parametrize("fayl, tanlov, xossa", [("assets/app.js", "script[src*=app]", "src"),
                                                  ("assets/ui.js", "script[src*=ui]", "src"),
                                                  ("assets/app.css", "link[rel=stylesheet]", "href"),
-                                                 ("oltin-robot.zip", "main li a[download*=zip]", "href")])
+                                                 ("oltin-robot.zip", "body", "data-robot")])
 def test_panel_yangilansa_brauzer_eski_faylni_ishlatmaydi(server, o, fayl, tanlov, xossa):
     """Hosting bu fayllarni brauzerda uzoq saqlatishi mumkin, shuning uchun mazmuni o'zgarsa, manzili ham o'zgaradi."""
     Brauzer(server).install()
@@ -211,7 +263,8 @@ def test_robot_panelga_nisbatan_eskirgan_bolsa_aytiladi(server, o, soxta, versiy
     assert ("Robotni yangilang" in o.matn("main")) == eskirgan
     if eskirgan:
         assert "Kompyuterda 1.9.0 versiya turibdi, yangisi 1.10.0" in o.matn("#yangilash")
-        assert o("return await page.locator('#yangilash a').getAttribute('download')") == "oltin-robot.zip"
+        # kalitsiz ZIP: aks holda u kompyuterdagi sozlama.ini ni almashtirib, haqiqiy hisobga berilgan ruxsatni o'chirardi
+        assert o("return await page.locator('#yangilash a').getAttribute('href')").startswith("oltin-robot.zip?v=")
 
 
 def test_robot_ulanishi_bilan_yoriqnoma_oddiy_panelga_aylanadi(server, o, soxta):

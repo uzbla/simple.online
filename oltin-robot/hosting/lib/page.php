@@ -119,8 +119,24 @@ function show_password_form(bool $new, string $error): void
     HTML);
 }
 
+/** Panel ochildi, demak o'rnatgich ishini tugatdi. Yangiroq versiyaniki hali kerak, boshqa dasturnikiga ham tegilmaydi. */
+function remove_installer(): void
+{
+    $panel = dirname(__DIR__);
+    $places = basename($panel) === 'oltin' ? [$panel, dirname($panel)] : [$panel]; // o'rnatgich faqat «oltin» papkasini yaratadi
+    foreach ($places as $folder) {
+        $file = $folder . '/install.php';
+        $code = @is_file($file) ? (string) @file_get_contents($file) : '';
+        if (str_contains(substr($code, 0, 200), 'Oltin robot paneli')
+            && preg_match("/define\('PANEL_VERSION', '([\d.]+)'\)/", $code, $m) && version_compare($m[1], PANEL_VERSION, '<=')) {
+            @unlink($file);
+        }
+    }
+}
+
 function show_app(string $csrf): void
 {
+    remove_installer();
     $version = PANEL_VERSION;
     $robot = is_file(dirname(__DIR__) . '/oltin-robot.zip') ? ' data-robot="' . asset('oltin-robot.zip') . '"' : '';
     show_page('Oltin robot', "<body data-csrf=\"$csrf\" data-version=\"$version\"$robot><div id=\"app\"></div></body>");

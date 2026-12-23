@@ -56,7 +56,14 @@ function api_read(PDO $db, string $what): void
             send_csv($db, (int) ($_GET['tz'] ?? 0));
             return;
         case 'sozlama_ini':
-            send_ini($db);
+            send_file('sozlama.ini', 'text/plain; charset=utf-8', robot_ini($db));
+            return;
+        case 'robot':
+            $zip = @file_get_contents(dirname(__DIR__) . '/oltin-robot.zip');
+            if ($zip === false) {
+                throw new PanelError('robot', 'Robot dasturi hostingda topilmadi. Panelni install.php bilan qayta o\'rnating', 404);
+            }
+            send_file('oltin-robot.zip', 'application/zip', zip_add($zip, 'sozlama.ini', robot_ini($db)));
             return;
     }
     throw new PanelError('soroq', 'Noma\'lum so\'rov', 400);
@@ -152,7 +159,29 @@ function send_csv(PDO $db, int $tz): void
     }
 }
 
-function send_ini(PDO $db): void
+function send_file(string $name, string $type, string $body): void
+{
+    header('Content-Type: ' . $type);
+    header('Content-Disposition: attachment; filename="' . $name . '"');
+    header('Content-Length: ' . strlen($body));
+    echo $body;
+}
+
+/** Tayyor ZIP ga siqilmagan bitta fayl qo'shadi. PHP dagi ZipArchive hamma hostingda ham yoqilmagan. */
+function zip_add(string $zip, string $name, string $body): string
+{
+    $end = (int) strrpos($zip, "PK\x05\x06");
+    ['count' => $count, 'size' => $size, 'at' => $at] = unpack('vcount/Vsize/Vat', $zip, $end + 10);
+    [$year, $month, $day, $hour, $minute] = array_map('intval', explode(' ', date('Y n j G i')));
+    $meta = pack('v5V3v2', 20, 0, 0, $hour << 11 | $minute << 5, $year - 1980 << 9 | $month << 5 | $day,
+        crc32($body), strlen($body), strlen($body), strlen($name), 0);
+    $entry = "PK\x03\x04" . $meta . $name . $body;
+    $row = "PK\x01\x02" . pack('v', 20) . $meta . pack('v3V2', 0, 0, 0, 0, $at) . $name;
+    return substr($zip, 0, $at) . $entry . substr($zip, $at, $size) . $row
+        . "PK\x05\x06" . pack('v4V2v', 0, 0, $count + 1, $count + 1, $size + strlen($row), $at + strlen($entry), 0);
+}
+
+function robot_ini(PDO $db): string
 {
     $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
     if (!preg_match('/^[a-z0-9.-]+(:\d+)?$/i', $host)) {
@@ -161,8 +190,6 @@ function send_ini(PDO $db): void
     $local = (bool) preg_match('/^(localhost|127\.0\.0\.1)(:|$)/', $host);
     $folder = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])), '/');
     $key = kv($db, 'robot_key');
-    header('Content-Type: text/plain; charset=utf-8');
-    header('Content-Disposition: attachment; filename="sozlama.ini"');
     $text = <<<INI
     ; Oltin robot sozlamasi. Ichida maxfiy kalit bor, bu faylni hech kimga bermang.
     ; MT5 paroli bu yerga yozilmaydi: robot MT5 da ochiq turgan hisobga ulanadi.
@@ -179,7 +206,7 @@ function send_ini(PDO $db): void
     haqiqiy_hisob = yo'q
 
     INI;
-    echo str_replace("\n", "\r\n", sprintf($text, ($local ? 'http' : 'https') . '://' . $host . $folder, $key));
+    return str_replace("\n", "\r\n", sprintf($text, ($local ? 'http' : 'https') . '://' . $host . $folder, $key));
 }
 
 // --- yozish -------------------------------------------------------------------------------
