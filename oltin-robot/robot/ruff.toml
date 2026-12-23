@@ -1,0 +1,6 @@
+line-length = 126
+[lint]
+select = ["E", "F", "W", "I", "B"]
+ignore = ["E731", "E741", "B905", "B008"]
+[lint.isort]
+known-first-party = ["oltin_robot", "yasash"]

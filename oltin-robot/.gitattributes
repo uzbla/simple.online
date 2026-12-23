@@ -1,0 +1,3 @@
+# Windows .bat fayllari qator oxirida CRLF bo'lishini talab qiladi: git ularga tegmasin
+*.bat -text
+*.zip binary
