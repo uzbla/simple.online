@@ -1,0 +1,13 @@
+# Maxfiy va mahalliy fayllar GitHub'ga chiqmasin
+sozlama.ini
+*.db
+*.db-*
+*.sqlite*
+*.log
+tarix/
+natija/
+__pycache__/
+.venv/
+hosting/data/*
+!hosting/data/.htaccess
+!hosting/data/index.html
