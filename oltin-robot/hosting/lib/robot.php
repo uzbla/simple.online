@@ -94,7 +94,7 @@ function answer_robot(PDO $db, stdClass $data): array
     $watched = time() - (int) kv($db, 'viewed', 0) < WATCH_SECONDS;
     $out = [
         'now' => time(),
-        'poll' => $watched ? 2 : 20,
+        'poll' => $watched ? 2 : 10,
         'cursor' => [
             'trades' => $last('SELECT COALESCE(MAX(rev), 0) AS n FROM trades WHERE journal = ?'),
             'events' => $last('SELECT COALESCE(MAX(id), 0) AS n FROM events WHERE journal = ?'),

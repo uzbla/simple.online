@@ -177,11 +177,11 @@ const lateNote = () => (silence() > SILENT ? " Robot hozir javob bermayapti: buy
   + "Shoshilinch bo'lsa, savdoni MT5 ning o'zida yoping." : '');
 
 function switchRobot(on) {
-  const run = () => send('yurish', { on });
+  const run = () => send('yurish', { on }).then(() => toast(SENT));
   if (on && status().account?.demo === false) {
     ask({ title: 'Robotni ishga tushirish', yes: 'Ishga tushirish', run, danger: true,
       text: `Bu haqiqiy pulli hisob. Robot ${money(status().account.balance)} balansdagi haqiqiy pul bilan savdo qiladi.` });
-  } else act(run, SENT);
+  } else act(run);
 }
 
 function closeAll() {
@@ -562,7 +562,6 @@ function render() {
 const root = document.getElementById('app');
 if (root) {
   window.addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
-  window.addEventListener('focus', refresh);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
   refresh();
 }

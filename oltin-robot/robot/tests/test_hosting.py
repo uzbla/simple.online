@@ -285,7 +285,7 @@ def test_panel_ochiq_paytda_robot_tez_tez_soraydi(server, egasi, robot):
     assert robot.send(status={})["poll"] <= 3
     with server.db() as db:
         db.execute("UPDATE kv SET v = ? WHERE k = 'viewed'", (json.dumps(int(time.time()) - 120),))
-    assert robot.send(status={})["poll"] >= 15
+    assert robot.send(status={})["poll"] == 10  # panelni shoshib ochgan odam ko'p kutmasin
 
 
 # --- fayllar -------------------------------------------------------------------------------------------

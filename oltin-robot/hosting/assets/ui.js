@@ -53,7 +53,7 @@ function patch(old, now) {
   }
   if (old.style.cssText !== now.style.cssText) old.style.cssText = now.style.cssText;
   for (const name of HANDLERS) old[name] = now[name];
-  if (old.nodeName === 'INPUT' && !old.dataset.own) { // data-own: qiymatini faqat odam o'zgartiradi
+  if (old.nodeName === 'INPUT' && !('own' in old.dataset)) { // data-own: qiymatini faqat odam o'zgartiradi
     old.checked = now.checked;
     if (old !== document.activeElement && old.value !== now.value) old.value = now.value;
   }
@@ -140,7 +140,7 @@ function toast(text, bad = false) {
 /** Bajarishdan oldin so'raydi. Xato bo'lsa, oyna yopilmaydi va sababini ko'rsatadi. */
 function ask({ title, text, yes, danger = false, password = null, run }) {
   const error = h('p', { class: 'error', role: 'alert' });
-  const field = password && h('input', { type: 'password', required: true, autocomplete: 'current-password', autofocus: true });
+  const field = password && h('input', { type: 'password', required: true, autocomplete: 'current-password' });
   const submit = async (e) => {
     e.preventDefault();
     go.disabled = true;
@@ -161,7 +161,7 @@ function ask({ title, text, yes, danger = false, password = null, run }) {
       field && h('label', { class: 'field' }, password, field),
       error,
       h('div', { class: 'row' },
-        h('button', { type: 'button', autofocus: !field, onclick: () => box.close() }, 'Bekor qilish'), go)));
+        h('button', { type: 'button', onclick: () => box.close() }, 'Bekor qilish'), go))); // birinchi tugma: fokus shunga tushadi
   document.body.append(box);
   box.showModal();
 }

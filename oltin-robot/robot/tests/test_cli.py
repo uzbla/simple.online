@@ -53,6 +53,7 @@ class Kompyuter:
 
     def ishlat(self, shart, soniya=15, har_qadamda=lambda: None):
         """Robotni shart bajarilguncha ishlatadi, keyin Ctrl+C bosadi."""
+        self.egasi.holat()  # panel ochiq turibdi: robot uni tez-tez so'raydi
         oxiri = time.monotonic() + soniya
 
         def sleep(s):

@@ -119,6 +119,20 @@ def soxta(server):
     return SoxtaRobot(server, kalit)
 
 
+ISHLAYAPTI = {"ts": int(time.time()), "state": "ishlayapti", "running": True}
+
+
+def boshqa_oynadan(server, amal, **x):
+    egasi = Brauzer(server)
+    egasi.login()
+    assert egasi.do(amal, **x).status == 200
+
+
+def buyruqlar(soxta):
+    """Robotga yetib borgan, hali bajarilmagan buyruqlar."""
+    return [(c["name"], c["args"]) for c in soxta.send(status=ISHLAYAPTI)["commands"]]
+
+
 # --- birinchi ochilish -----------------------------------------------------------------
 
 
@@ -190,6 +204,7 @@ def test_hammasini_yopish_avval_soraydi(m, o):
     o.bos("Hammasini yopish")
     o.bos("Hammasini yopish", "dialog")
     o.kor("Robotga yuborildi")
+    assert "Yopilyapti" in o.matn("[data-key=t1]") and "Yopilyapti" in o.matn("[data-key=t2]")
     m.qadam(6)
     o.yangila()
     assert m.mt5.sim.positions() == [] and o.matn("h1") == "To'xtatilgan"
@@ -209,27 +224,59 @@ def test_toxtatish_ochiq_savdolarga_tegmaydi(m, o):
     o.kor("Ochiq savdolar kuzatib boriladi")
 
 
+def test_yopilayotgan_savdo_va_kutayotgan_order(server, o, soxta):
+    soxta.send(status=ISHLAYAPTI, catalog=KATALOG)
+    soxta.send(status=ISHLAYAPTI, trades=[[1, savdo(1, closing=True)], [2, savdo(2, "kutmoqda", opened=None)]])
+    o.kir(server.url)
+    assert "Yopilyapti" in o.matn("[data-key=t1]")
+    assert "Order kutyapti: narx 4 300.50 ga yetsa ochiladi" in o.matn("[data-key=t2]")
+    assert o("return await page.locator('#ochiq button').allInnerTexts()") == ["Bekor qilish"]
+    o.bos("Bekor qilish", "#ochiq")
+    o.bos("Orderni bekor qilish", "dialog")
+    o.kor("Robotga yuborildi")
+    assert buyruqlar(soxta) == [("yop", {"savdo": 2})]
+
+
+def test_buyruq_natijasi_bir_marta_aytiladi(server, o, soxta):
+    soxta.send(status=ISHLAYAPTI, catalog=KATALOG, trades=[[1, savdo(1)], [2, savdo(2)]])
+    boshqa_oynadan(server, "yop", savdo=1)
+    (c,) = soxta.send(status=ISHLAYAPTI)["commands"]
+    soxta.send(status=ISHLAYAPTI, acks=[{"id": c["id"], "ok": True, "text": "Birinchisi yopildi"}])
+    boshqa_oynadan(server, "yop", savdo=2)
+    (c,) = soxta.send(status=ISHLAYAPTI)["commands"]
+    o.kir(server.url)
+    assert o("return await page.locator('.toast').count()") == 0  # panel ochilguncha bajarilgani xabar qilinmaydi
+    soxta.send(status=ISHLAYAPTI, acks=[{"id": c["id"], "ok": False, "text": "Ikkinchisi yopilmadi"}])
+    o.yangila()
+    o.yangila()
+    assert o("return await page.locator('.toast').allInnerTexts()") == ["Ikkinchisi yopilmadi"]
+    assert o("return await page.locator('.toast.bad').count()") == 1
+
+
 # --- sozlama ----------------------------------------------------------------------------
 
 
 def test_sozlama_saqlanadi_va_yozilayotgan_qiymat_ochib_ketmaydi(m, o):
     o.bolim("Sozlama")
-    o("await page.getByLabel('Bir savdodagi risk').fill('1')")
+    o("await page.getByLabel('Bir savdodagi risk').fill('0,75')")
     m.qadam(1)
     o.yangila()  # shu paytda robotdan yangi holat keldi
-    assert o("return await page.getByLabel('Bir savdodagi risk').inputValue()") == "1"
+    assert o("return await page.getByLabel('Bir savdodagi risk').inputValue()") == "0,75"
     assert o("return await page.evaluate(() => document.activeElement.id)") == "risk_pct"
     o.kor("1 ta o'zgarish saqlanmagan")
     o.bos("Saqlash")
     o.kor("Saqlandi")
     m.qadam(2)
-    assert m.robot.engine.settings.risk_pct == 1.0 and m.robot.engine.settings.day_loss_pct == 3.0
+    assert m.robot.engine.settings.risk_pct == 0.75 and m.robot.engine.settings.day_loss_pct == 3.0
     o.yangila()
     assert "saqlanmagan" not in o.matn()
 
 
 def test_notogri_sozlama_yuborilmaydi(m, o):
     o.bolim("Sozlama")
+    # yozish yo'lida "0.50" ham bo'ladi, u saqlangan 0.5 ga teng: shunda ham maydon odamning qo'lidan olinmaydi
+    o("const m = page.getByLabel('Bir savdodagi risk'); await m.fill(''); await m.pressSequentially('0.505')")
+    assert o("return await page.getByLabel('Bir savdodagi risk').inputValue()") == "0.505"
     for qiymat in ("5", "", "0"):
         o("await page.getByLabel('Bir savdodagi risk').fill(arg)", qiymat)
         o.kor("0.1 dan 2 gacha son yozing")
@@ -253,6 +300,7 @@ def test_parolni_almashtirish(m, o):
     o.bolim("Sozlama")
     o("""await page.getByLabel('Hozirgi parol').fill('xato-parol-123');
          await page.getByLabel('Yangi parol').fill('yangi-uzun-parol')""")
+    o.yangila()  # yozilgan parollar o'chib ketmaydi
     o.kutilgan_xatolar = ("403",)
     o.bos("Parolni almashtirish")
     o.kor("Parol noto'g'ri")
@@ -260,14 +308,20 @@ def test_parolni_almashtirish(m, o):
     o("await page.getByLabel('Hozirgi parol').fill(arg)", PAROL)
     o.bos("Parolni almashtirish")
     o.kor("Parol almashtirildi")
-    o.yangila()  # sessiya uzilib qolmaydi
     assert m.egasi.login("yangi-uzun-parol").status == 303
+    o.bos("Ishga tushirish")
+    o.kor("Robotga yuborildi")  # ochiq turgan sahifa ishlayveradi
 
 
 def test_robot_kalitini_almashtirish(m, o):
     o.bolim("Sozlama")
     o.bos("Yangi kalit yaratish")
     o.kor("eski sozlama.ini ishlamay qoladi", "dialog")
+    o.kutilgan_xatolar = ("403",)
+    o("await page.getByLabel('Panel paroli').fill('xato-parol-123')")
+    o.bos("Yangi kalit yaratish", "dialog")
+    o.kor("Parol noto'g'ri", "dialog")
+    o.kutilgan_xatolar = ()
     o("await page.getByLabel('Panel paroli').fill(arg)", PAROL)
     o.bos("Yangi kalit yaratish", "dialog")
     o.kor("Yangi kalit yaratildi")
@@ -345,6 +399,22 @@ def test_sinov_hisoboti_ikki_davrni_ajratib_korsatadi(server, o, soxta):
     assert o("return await page.locator('#strategiyalar li').count()") == 0
 
 
+def test_yoqilganlarini_birga_sinash_va_toxtatish(server, o, soxta):
+    soxta.send(status=ISHLAYAPTI, catalog=KATALOG)
+    boshqa_oynadan(server, "sozlama", values={"strategies": ["1:H4", "28:M15"]})
+    o.kir(server.url)
+    o.bolim("Strategiyalar")
+    o.bos("Yoqilganlarini sinash")
+    o.kor("Robotga yuborildi")
+    assert buyruqlar(soxta) == [("test", {"kalitlar": ["1:H4", "28:M15", "JAMI"]})]
+    soxta.send(status=ISHLAYAPTI | {"test": {"state": "hisoblanmoqda", "done": 1, "total": 3, "bars": 9, "text": ""}})
+    o.yangila()
+    assert "Hisoblanyapti: 1 / 3" in o.matn("#test") and "Yoqilganlarini sinash" not in o.matn("#test")
+    o.bos("Testni to'xtatish")
+    o.kor("Robotga yuborildi")
+    assert ("test_toxtat", {}) in buyruqlar(soxta)
+
+
 # --- xabarlar va grafik --------------------------------------------------------------------
 
 
@@ -366,11 +436,67 @@ def test_natija_grafigi_va_uning_yozuvi(server, o, soxta):
     o.bolim("Savdolar")
     o.kor("+125.00 $")
     assert o("return await page.locator('#yopilgan tbody tr').count()") == 3
+    assert o("return await page.locator('.chart .line').getAttribute('d')").count("L") == 3  # noldan boshlanadi
+    o.yangila()
     o("""const box = await page.locator('.chart .plot').boundingBox();
          await page.mouse.move(box.x + box.width - 3, box.y + box.height / 2)""")
     assert "+125.00 $" in o.matn(".tip")
+    o.yangila()
+    assert o("return await page.locator('.chart .cross').isVisible()")  # yangilanish grafikni qayta chizmaydi
     o("await page.locator('.chart .plot').focus(); await page.keyboard.press('ArrowLeft')")
     assert "+50.00 $" in o.matn(".tip")
+
+
+def test_uzun_jurnal_bolib_korsatiladi(server, o, soxta):
+    qator = [[k, savdo(k, "yopildi", closed=1_766_000_000 + k)] for k in range(1, 61)]
+    soxta.send(status=ISHLAYAPTI, catalog=KATALOG)
+    soxta.send(status=ISHLAYAPTI, trades=qator)
+    o.kir(server.url)
+    o.bolim("Savdolar")
+    assert o("return await page.locator('#yopilgan tbody tr').count()") == 50
+    o.bos("Yana ko'rsatish")
+    assert o("return await page.locator('#yopilgan tbody tr').count()") == 60
+    assert o("return await page.getByRole('button', {name: \"Yana ko'rsatish\"}).count()") == 0
+    fayl = o("""const [d] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', {name: /CSV/}).click()]);
+                return require('fs').readFileSync(await d.path(), 'utf8')""")
+    assert "2025-12-18 00:34" in fayl  # vaqtlar odamning o'z soatida
+
+
+def test_zarar_limitlari_va_kamaytirilgan_risk(server, o, soxta):
+    risk = {"day": {"loss_pct": 3.1, "limit_pct": 3.0, "result": -310.0},
+            "week": {"loss_pct": 4.0, "limit_pct": 6.0, "result": -400.0},
+            "month": {"loss_pct": 0.0, "limit_pct": 10.0, "result": 25.0},
+            "streak": 2, "streak_limit": 3, "drawdown_pct": 12.0, "risk_pct": 0.25}
+    sozlama = {"version": None, "values": {"risk_pct": 0.5}, "notes": []}
+    soxta.send(status=ISHLAYAPTI | {"risk": risk, "settings": sozlama}, catalog=KATALOG)
+    o.kir(server.url)
+    matn = o.matn("#limitlar")
+    assert "3.1% / 3%" in matn and "Ketma-ket zarar: 2 / 3" in matn
+    assert "0.25% (balans 10% dan ko'p pasaygani uchun kamaytirilgan)" in matn
+    ranglar = o("return await page.locator('.meter').evaluateAll(x => x.map(e => e.className.trim()))")
+    assert ranglar == ["meter bad", "meter warn", "meter"]
+    assert "-310.00 $" in o.matn(".figures") and "+25.00 $" in o.matn(".figures")
+
+
+@pytest.mark.parametrize("filtr", [True, False])
+def test_kun_chizigida_yangilik_va_savdo(server, o, soxta, filtr):
+    now = int(time.time())
+    katalog = KATALOG | {"defaults": {"news_before": 30, "news_after": 30}}
+    kun = {"from": now - 6 * 3600, "to": now + 6 * 3600, "sessions": [], "quiet": []}
+    yangilik = {"ready": True, "events": [{"ts": now + 3 * 3600, "title": "CPI y/y"}]}
+    holat = ISHLAYAPTI | {"ts": now, "day": kun, "news": yangilik}
+    soxta.send(status=holat, catalog=katalog)
+    yopilgan = savdo(1, "yopildi", opened=now - 3 * 3600, closed=now - 2 * 3600, result_usd=80.0)
+    soxta.send(status=holat, trades=[[1, yopilgan]])
+    boshqa_oynadan(server, "sozlama", values={"news_filter": filtr})
+    o.kir(server.url)
+    assert "Keyingi muhim yangilik" in o.matn("#kun") and ": CPI y/y" in o.matn("#kun")
+    izoh = """const box = await page.locator('#kun .plot').boundingBox();
+              await page.mouse.move(box.x + box.width * arg, box.y + 5)"""
+    o(izoh, 0.75)
+    assert ("Savdo ochilmaydi: CPI y/y" in o.matn(".tip")) == filtr
+    o(izoh, 0.29)
+    assert "1. EMA, BUY +80.00 $" in o.matn(".tip")
 
 
 def test_kun_chizigi_sessiya_yangilik_va_taqiqni_aytadi(m, o):
@@ -379,6 +505,14 @@ def test_kun_chizigi_sessiya_yangilik_va_taqiqni_aytadi(m, o):
     o("""const box = await page.locator('#kun .plot').boundingBox();
          await page.mouse.move(box.x + 2, box.y + box.height / 2)""")
     assert "spred keng" in o.matn(".tip")
+
+
+def test_son_va_muddat_yozilishi(server, o):
+    o.och(server.url)
+    sonlar = o("return await page.evaluate(() => [num(-0.001), num(1234567.891), num(-5, 1), num(5, 0, true), num(null)])")
+    assert sonlar == ["0.00", "1\u00a0234\u00a0567.89", "\u22125.0", "+5", "–"]
+    muddat = o("return await page.evaluate(() => [59, 125, 7800, 5 * 86400].map(span))")
+    assert muddat == ["59 soniya", "2 daqiqa", "2 soat 10 daqiqa", "5 kun"]
 
 
 # --- yomon holatlar ----------------------------------------------------------------------------
@@ -391,11 +525,14 @@ def test_robot_jim_bolib_qolsa(m, o):
     assert o.matn("h1") == "Robot javob bermayapti"
     o.kor("3 daqiqa oldin")
     o.kor("SL va TP si brokerda turibdi")
+    o.bos("Hammasini yopish")
+    o.kor("savdoni MT5 ning o'zida yoping", "dialog")
 
 
 def test_panel_bilan_aloqa_uzilsa_oxirgi_malumot_qoladi(m, o):
     o.kutilgan_xatolar = ("ERR_FAILED",)
-    o("await page.route(/api\\.php/, r => r.abort()); await page.evaluate(() => window.dispatchEvent(new Event('focus')))")
+    o("await page.route(/api\\.php/, r => r.abort())")
+    o.yangila()
     o.kor("Panel serveriga ulanib bo'lmadi")
     assert "To'xtatilgan" in o.matn("h1")
     o("await page.unroute(/api\\.php/)")
@@ -408,8 +545,23 @@ def test_sessiya_tugasa_kirish_sahifasiga_qaytadi(m, o):
     with m.server.db() as db:
         db.execute("DELETE FROM sessions")
     o.kutilgan_xatolar = ("401",)
-    o("await page.evaluate(() => window.dispatchEvent(new Event('focus'))); await page.waitForSelector('[name=parol]')")
+    o("await page.evaluate(() => { refresh(); }); await page.waitForSelector('[name=parol]')")
     assert "Panelga kirish" in o.matn()
+
+
+def test_yashirin_varaq_serverni_bezovta_qilmaydi(server, o, soxta):
+    soxta.send(status=ISHLAYAPTI, catalog=KATALOG)
+    o("await page.clock.install()")
+    o.kir(server.url)
+    o("""globalThis.sorovlar = 0;
+         page.on('request', r => { if (r.url().includes('q=holat')) globalThis.sorovlar++; })""")
+    korinish = """await page.evaluate(yashirin => {
+                      Object.defineProperty(document, 'hidden', {get: () => yashirin, configurable: true});
+                      document.dispatchEvent(new Event('visibilitychange'));
+                  }, arg);"""
+    o(korinish + "await page.evaluate(() => refresh()); globalThis.sorovlar = 0; await page.clock.runFor(30_000)", True)
+    assert o("return globalThis.sorovlar") == 0
+    o("const s = page.waitForRequest(/q=holat/);" + korinish + "await s", False)  # qaytib kelganda darrov yangilanadi
 
 
 def test_limit_va_muammo_sababi_katta_yoziladi(server, o, soxta):
@@ -432,6 +584,9 @@ def test_haqiqiy_pulli_hisob_ogohlantiriladi(server, o, soxta):
     o.bos("Ishga tushirish")
     o.kor("haqiqiy pul bilan savdo qiladi", "dialog")
     assert soxta.send(status={})["settings"]["running"] is False
+    o.bos("Ishga tushirish", "dialog")
+    o.kor("Robotga yuborildi")
+    assert soxta.send(status={})["settings"]["running"] is True
 
 
 @pytest.mark.parametrize("holat", [
@@ -514,8 +669,9 @@ def test_klaviatura_bilan_boshqarish(m, o):
     o("""await page.locator('#ochiq').getByRole('button', {name: 'Yopish'}).first().focus();
          await page.keyboard.press('Enter')""")
     o.kor("bozor narxida yopiladi", "dialog")
-    o("await page.keyboard.press('Escape')")
-    assert o("return await page.locator('dialog[open]').count()") == 0
+    # Enter ikki marta bosilib ketsa ham savdo yopilmasin
+    assert o("return await page.evaluate(() => document.activeElement.textContent)") == "Bekor qilish"
+    o("await page.keyboard.press('Escape'); await page.locator('dialog').waitFor({state: 'detached'})")
     assert o("return await page.evaluate(() => document.activeElement.textContent)") == "Yopish"
 
 
