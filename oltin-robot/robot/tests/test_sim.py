@@ -3,7 +3,6 @@ import pytest
 
 from oltin_robot.brokers.base import BrokerError
 from oltin_robot.brokers.sim import SimBroker
-
 from yasash import bars, utc
 
 T = utc(2026, 1, 14, 10)
