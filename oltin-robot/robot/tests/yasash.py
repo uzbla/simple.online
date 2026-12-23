@@ -63,3 +63,71 @@ def cut(market, t):
     """Bozorning t paytidagi ko'rinishi."""
     part = lambda b: b and b[: int(np.searchsorted(b.end, t, side="right"))]
     return Market(part(market.m5), part(market.h1), now=t)
+
+
+# --- dvigatel uchun ----------------------------------------------------------
+
+
+def m5_bars(start, closes, wick=0.2, spread=0.2, first=None):
+    """Yopilish narxlari bo'yicha M5 shamlar."""
+    c = np.array(closes, float)
+    o = np.concatenate(([closes[0] if first is None else first], c[:-1]))
+    return bars("M5", start, list(zip(o, np.maximum(o, c) + wick, np.minimum(o, c) - wick, c)), spread)
+
+
+def one_signal(b, i, side=1, *, key="1:H1", sl=None, stop=None, tp=None, tp1=None, trail=None, exit_at=(),
+               atr=2.0, **setup):
+    """b shamlarida faqat i-shamda signal beradigan strategiya."""
+    from oltin_robot.setups import Setup
+    from oltin_robot.signals import Signals
+
+    n = len(b)
+    fill = lambda x: None if x is None else np.full(n, float(x))
+    signal = np.zeros(n, bool)
+    signal[list(np.atleast_1d(i))] = True
+    leave = np.zeros(n, bool)
+    leave[list(exit_at)] = True
+    sid, tf = key.split(":")
+    trail = None if trail is None else np.asarray(trail, float)
+    return Signals(int(sid), tf, side, b.end, b.c, np.full(n, atr), signal, fill(sl), fill(stop), fill(tp), fill(tp1),
+                   trail, leave if len(exit_at) else None, Setup(signal, sl=fill(sl), **setup))
+
+
+class Fixed:
+    """Tayyor signallar manbasi."""
+
+    def __init__(self, *signals):
+        self.by_key = {}
+        for s in signals:
+            self.by_key.setdefault(s.key, {})[s.side] = s
+
+    def get(self, key):
+        return self.by_key.get(key)
+
+
+def make_engine(b, *signals, balance=10_000, store=None, running=True, news=None, sim=None, **settings):
+    from oltin_robot.brokers.sim import SimBroker
+    from oltin_robot.engine import Engine
+    from oltin_robot.settings import Settings
+    from oltin_robot.store import Store
+
+    sim = sim or SimBroker(b, balance)
+    keys = tuple(dict.fromkeys(s.key for s in signals))
+    engine = Engine(sim, Fixed(*signals), store or Store(), Settings(strategies=keys, **settings), news, running)
+    return engine, sim
+
+
+def play(engine, start=0, end=None):
+    sim = engine.broker
+    for i in range(start, len(sim.bars) if end is None else end):
+        sim.advance(i)
+        engine.step()
+    return engine
+
+
+def journal(engine):
+    return [t for _, t in engine.store.trades_after(0, 10_000)]
+
+
+def log_text(engine):
+    return " | ".join(e["text"] for e in engine.store.events_after(0, 10_000))

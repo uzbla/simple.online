@@ -68,3 +68,28 @@ class Store:
         rows = self.db.execute("SELECT id, ts, level, text FROM events WHERE id > ? ORDER BY id LIMIT ?",
                                (event_id, limit))
         return [dict(zip(("id", "ts", "level", "text"), r)) for r in rows]
+
+
+class MemoryStore:
+    """Backtest uchun: hech narsa diskka yozilmaydi."""
+
+    def __init__(self):
+        self.kv: dict = {}
+        self.trades: dict[int, dict] = {}
+
+    def get(self, key, default=None):
+        return self.kv.get(key, default)
+
+    def set(self, key, value):
+        self.kv[key] = value
+
+    def save_trade(self, trade):
+        if not trade.get("id"):
+            trade["id"] = len(self.trades) + 1
+        self.trades[trade["id"]] = trade
+
+    def active_trades(self):
+        return []
+
+    def log(self, level, text, ts=None):
+        pass

@@ -27,7 +27,8 @@ def _offset(day: int, tz: str) -> int:
     return int(noon.utcoffset().total_seconds())
 
 
-def _offsets(t, tz: str):
+def offsets(t, tz: str):
+    """UTC dan farq, soniyada."""
     if np.ndim(t) == 0:
         return _offset(int(t) // DAY, tz)
     days, inv = np.unique(np.asarray(t) // DAY, return_inverse=True)
@@ -36,13 +37,13 @@ def _offsets(t, tz: str):
 
 def local_minute(t, tz: str):
     """Mahalliy yarim tundan beri o'tgan daqiqa."""
-    return (t + _offsets(t, tz)) % DAY // 60
+    return (t + offsets(t, tz)) % DAY // 60
 
 
 def _at_local(t, tz: str, minutes: int):
     """t tushgan UTC kunidagi mahalliy soat."""
     day_start = t // DAY * DAY
-    return day_start + minutes * 60 - _offsets(day_start, tz)
+    return day_start + minutes * 60 - offsets(day_start, tz)
 
 
 def london_open(t):
@@ -59,7 +60,7 @@ def us_data(t):
 
 
 def _ny_clock(t):
-    local = t + _offsets(t, NEW_YORK)
+    local = t + offsets(t, NEW_YORK)
     weekday = (local // DAY + 3) % 7  # dushanba = 0
     return weekday, local % DAY // 60
 
