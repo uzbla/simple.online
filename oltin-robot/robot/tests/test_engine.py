@@ -2,7 +2,8 @@ import numpy as np
 import pytest
 
 from oltin_robot.bars import resample
-from oltin_robot.brokers.base import BrokerError
+from oltin_robot.brokers.base import BrokerError, Symbol
+from oltin_robot.brokers.sim import SimBroker
 from oltin_robot.engine import Engine
 from oltin_robot.store import Store
 from yasash import Fixed, bars, journal, log_text, m5_bars, make_engine, one_signal, play, utc
@@ -363,6 +364,54 @@ def test_qolda_yopilgan_savdo_jurnalga_tushadi():
     play(e, 6)
     (t,) = journal(e)
     assert t["state"] == "yopildi" and "qo'lda" in t["reason"].lower()
+
+
+def test_sl_siz_qolgan_savdoga_sl_qaytariladi():
+    """SL ni telefonda adashib o'chirib yuborish mumkin. Haqiqiy pulda bu cheksiz zarar degani."""
+    b = m5_bars(CHORSHANBA, qator((3600, 10)) + yuk(3600, 3580, 20))
+    e, sim = make_engine(b, one_signal(b, 2, sl=3590, tp1_r=2, tp_r=5))
+    play(e, 0, 5)
+    a, z = sim.positions()
+    z.sl = 0.0
+    e.running = False  # to'xtatilgan robot ham ochiq savdoni himoya qiladi
+    play(e, 5, 6)
+    assert a.sl == z.sl == 3590 and log_text(e).count("SL yo'q edi") == 1
+    play(e, 6)
+    (t,) = journal(e)
+    assert t["reason"] == "SL" and t["result_r"] == pytest.approx(-1, abs=0.05)
+    assert log_text(e).count("SL yo'q edi") == 1
+
+
+def test_sl_siz_qolganda_narx_undan_otib_ketgan_bolsa_darhol_yopiladi():
+    b = m5_bars(CHORSHANBA, qator((3600, 10), (3585, 20)))
+    e, sim = make_engine(b, one_signal(b, 2, sl=3590, tp_r=5))
+    play(e, 0, 5)
+    sim.positions()[0].sl = 0.0
+    sim.advance(12)  # robot o'chiq turgan payt
+    e.step()
+    (t,) = journal(e)
+    assert t["state"] == "yopildi" and t["closed"] == b.end[12] and t["reason"] == "SL" and not sim.positions()
+
+
+def test_qolda_ochilgan_sl_siz_savdo_robotnikiga_xalaqit_bermaydi():
+    b = m5_bars(CHORSHANBA, qator((3600, 10), (3620, 20)))
+    e, sim = make_engine(b, one_signal(b, 2, sl=3590, trail=np.where(np.arange(len(b)) < 15, 3580.0, 3608.0)))
+    play(e, 0, 5)
+    meniki, _ = sim.market(1, 0.1, 0.0, None, 0, "qo'lda")
+    play(e, 5, 20)
+    sl = {x.ticket: x.sl for x in sim.positions()}
+    assert sl.pop(meniki) == 0 and list(sl.values()) == [3608]  # begonasiga tegilmadi, o'zinikini kuzatishda davom etdi
+    assert "SL yo'q edi" not in log_text(e)
+
+
+def test_pul_hisob_valyutasida_yoziladi():
+    b = m5_bars(CHORSHANBA, qator((3600, 4)) + yuk(3600, 3630, 30))
+    som = lambda balans: SimBroker(b, balans, symbol=Symbol(value=1_200_000, unit=" UZS"))
+    e = play(make_engine(b, one_signal(b, 2, sl=3590, tp_r=2), sim=som(120_000_000))[0])
+    assert journal(e)[0]["lots"] == pytest.approx(0.04)  # 10 000$ dagidek
+    assert "risk 489600.00 UZS" in log_text(e) and "+979200.00 UZS" in log_text(e) and "$" not in log_text(e)
+    e = play(make_engine(b, one_signal(b, 2, sl=3590, tp_r=2), sim=som(1_200_000))[0])
+    assert "kamida 24480000 UZS balans kerak" in log_text(e)
 
 
 def test_ochirilgan_strategiyaning_ochiq_savdosi_kuzatiladi():

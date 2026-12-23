@@ -7,6 +7,7 @@ Sana: 2026-12-23
 Foydalanuvchi "Oltin (XAUUSD) savdo qo'llanmasi" (100 strategiya, 50 indikator,
 risk menejment) asosida Exness MT5 demo hisobida o'zi savdo qiladigan tizim
 so'radi. Boshqaruv to'liq web-hostingda bo'lsin, dastur Python va PHP'da yozilsin.
+Keyingi so'rovi: haqiqiy bozorda ham ishlasin.
 
 ## Nima uchun aynan shunday
 
@@ -67,14 +68,27 @@ ko'ra bu yo'l tanlanmadi:
 - "O'tdi" degani: 100+ savdo, kutilma musbat, PF 1.3 dan yuqori, pasayish 20% dan
   kam. Kutilma, PF va pasayish sharti ikkala bo'lakda ham bajarilishi kerak.
 
+- 124 variantni birdan sinashda omad bilan o'tganlari ham chiqadi. Qonuniyatsiz 12 ta
+  sun'iy bozorda o'rtacha 1 tasi, ko'pi bilan 4 tasi o'tdi. Shart qattiqlashtirilmadi
+  (haqiqiy ustunlikni ham rad etardi), buning o'rniga demo bosqichi talab qilinadi.
+
+**Haqiqiy hisobga o'tish**
+- Panel yo'lni uch qadamda ko'rsatadi: haqiqiy tarixda sinash, demoda kuzatish (30 kun,
+  30 savdo, natija sinovdagining yarmidan kam emas), haqiqiy hisobni ulash.
+- Sinov natijasi hisobga va sozlamaga bog'langan: boshqa hisobda olingani hisobga
+  olinmaydi, risk yoki limit o'zgarsa birga sinov eskiradi.
+- Boshqa hisob ulansa savdo to'xtaydi, uni faqat odam qayta boshlaydi. Robot oxirgi ishlagan
+  hisobini o'zi ham eslab qoladi: hosting javob bermay turganda ham eski ruxsat ishlamaydi.
+- Sinalmagan strategiya haqiqiy hisobda taqiqlanmaydi, lekin boshlashdan oldin aytiladi.
+
 **Panel**
 - Holat, limitlar, ochiq savdolar, jurnal (CSV), strategiyalarni yoqish, sozlamalar,
   testni ishga tushirish, bitta savdoni yopish, hammasini yopib to'xtatish.
 - Telefonda qulay, o'zbekcha, tashqi CDN'siz.
 
 **Xavfsizlik**
-- Faqat demo hisob. Real hisobga ruxsat faqat robot turgan kompyuterdagi faylda
-  beriladi, paneldan yoqib bo'lmaydi.
+- Haqiqiy hisobga ruxsat faqat robot turgan kompyuterdagi faylda beriladi, paneldan
+  yoqib bo'lmaydi. Ruxsatsiz robot faqat demo hisobda ishlaydi.
 - MT5 paroli hostingga va GitHub'ga chiqmaydi. Robot MT5'da ochiq hisobga ulanadi.
 - Robot va hosting xabarlari HMAC-SHA256 bilan imzolanadi, takror so'rov rad etiladi.
 - Paneldan kelgan sozlama Python'da qayta tekshiriladi.

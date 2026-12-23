@@ -4,6 +4,8 @@
 const EVERY = 3000; // brauzer panelni shuncha millisoniyada bir so'raydi
 const SILENT = 60; // robot shuncha soniya jim tursa, ulanmagan hisoblanadi
 const PAGE = 50; // jurnalda bir yo'la ko'rsatiladigan savdolar
+const DEMO_DAYS = 30, DEMO_TRADES = 30; // haqiqiy pulga o'tishdan oldin demoda yig'iladigan eng kam tajriba
+const LUCK = 4; // 12 ta tasodifiy bozorda 124 variantdan ko'pi bilan shunchasi sinovdan o'tgan
 const TABS = [['holat', 'Holat'], ['savdolar', 'Savdolar'], ['strategiyalar', 'Strategiyalar'], ['xabarlar', 'Xabarlar'],
   ['sozlama', 'Sozlama']];
 const VERDICT = { otdi: ["O'tdi", '✓', 'good'], otmadi: ["O'tmadi", '✕', 'bad'], kam: ['Savdo kam', '?', 'dim'] };
@@ -40,7 +42,7 @@ async function load() {
   let d = await call(`?q=holat&rev=${S.rev}&event=${S.event}`);
   if (d.journal !== S.journal) { // boshqa hisob yoki robot bazasi yangilangan
     if (S.rev || S.event) d = await call('?q=holat&rev=0&event=0');
-    Object.assign(S, { journal: d.journal, trades: new Map(), events: [], results: null, resultsAt: -1 });
+    Object.assign(S, { journal: d.journal, trades: new Map(), events: [], results: null, resultsAt: -1, reportsAt: -1 });
   }
   if (d.catalog && d.catalog !== S.catalog?.version) S.catalog = (await call('?q=katalog')).catalog;
   if (d.reports !== S.reportsAt) S.reports = new Map((await call('?q=hisobot')).reports.map((r) => [r.key, r]));
@@ -119,6 +121,19 @@ const field = (key) => S.catalog?.fields.find((f) => f.key === key);
 const parse = (raw) => (/^\d+([.,]\d+)?$/.test(raw.trim()) ? Number(raw.trim().replace(',', '.')) : NaN);
 const value = (key) => S.draft[key] ?? saved(key);
 
+// Sinov faqat shu hisobda qilingan bo'lsa hisobga olinadi: spred va komissiya har hisobda boshqacha
+const proof = (key) => (S.reports.get(key)?.here ? S.reports.get(key) : null);
+const passed = () => (S.catalog?.keys ?? []).filter((k) => proof(k)?.verdict === 'otdi');
+const wide = () => S.catalog.keys.filter(proof).length > 20; // ko'p variant sinalsa, omad bilan o'tganlari ham chiqadi
+const lucky = () => (wide() && passed().length <= LUCK ? ` Tasodifiy narxlarda ham ${LUCK} tagachasi o'tishi mumkin, `
+  + 'asosiy sinov demoda.' : '');
+const same = (a, b) => a.length === b.length && a.every((k) => b.includes(k));
+// Birga sinov qaysi sozlama bilan o'tkazilgan bo'lsa, faqat shunga guvoh: risk oshsa, pasayish ham oshadi
+const outdated = (all) => Object.entries(all.settings ?? {}).some(([key, x]) =>
+  (Array.isArray(x) ? !same(x, saved(key)) : x !== saved(key)));
+// Risk ikki barobar kamaysa, eng kichik lot uchun ikki barobar ko'p balans kerak
+const needs = (r) => Math.ceil(r.min_balance * (r.risk_pct ?? saved('risk_pct')) / saved('risk_pct'));
+
 /** Yozilgan son yaramasa, nima yozish kerakligini aytadi. */
 function mistake(f, raw) {
   const x = parse(raw), whole = f.kind === 'butun';
@@ -127,8 +142,8 @@ function mistake(f, raw) {
 }
 
 function change(key, x) {
-  const same = typeof x === 'string' ? parse(x) === saved(key) : JSON.stringify(x) === JSON.stringify(saved(key));
-  if (same) delete S.draft[key];
+  const back = typeof x === 'string' ? parse(x) === saved(key) : JSON.stringify(x) === JSON.stringify(saved(key));
+  if (back) delete S.draft[key];
   else S.draft[key] = x;
   render();
 }
@@ -157,12 +172,14 @@ function condition() {
       + "kompyuter yoniqligini, internetni va robot oynasi ochiqligini tekshiring. Ochiq savdolarning SL va TP si brokerda turibdi."] };
   }
   const wait = !!s.running === d.settings.running ? [] : [`${SENT}, javobi kutilyapti.`];
+  const paused = d.switched ? "Panelga boshqa hisob yoki boshqa kompyuterdagi robot ulandi, shuning uchun savdo to'xtatildi. "
+    + "Hammasi joyida bo'lsa, «Ishga tushirish» ni bosing." : 'Yangi savdo ochilmaydi. Ochiq savdolar kuzatib boriladi.';
   const count = s.settings?.values?.strategies?.length;
   switch (s.state) {
     case 'yoqilmoqda': return { title: 'Yoqilyapti', lines: reasons, tone: 'off' };
     case 'xato': return { title: 'Savdo qila olmayapti', lines: reasons, tone: 'bad' };
     case 'toxtatilgan': return { title: "To'xtatilgan", tone: 'off',
-      lines: wait.length ? wait : ['Yangi savdo ochilmaydi. Ochiq savdolar kuzatib boriladi.', ...reasons] };
+      lines: wait.length ? wait : [paused, ...reasons] };
     case 'limit': return { title: "Limit to'ldi", lines: [...wait, ...reasons], tone: 'warn' };
     case 'kutmoqda': return { title: 'Kutyapti', lines: [...wait, ...reasons], tone: 'warn' };
     case 'ishlayapti': return { title: 'Ishlayapti', tone: 'good',
@@ -179,8 +196,10 @@ const lateNote = () => (silence() > SILENT ? " Robot hozir javob bermayapti: buy
 function switchRobot(on) {
   const run = () => send('yurish', { on }).then(() => toast(SENT));
   if (on && status().account?.demo === false) {
+    const chosen = saved('strategies'), good = passed(), weak = chosen.filter((k) => !good.includes(k)).length;
     ask({ title: 'Robotni ishga tushirish', yes: 'Ishga tushirish', run, danger: true,
-      text: `Bu haqiqiy pulli hisob. Robot ${money(status().account.balance)} balansdagi haqiqiy pul bilan savdo qiladi.` });
+      text: `Bu haqiqiy pulli hisob. Robot ${money(status().account.balance)} balansdagi haqiqiy pul bilan savdo qiladi.`
+        + (weak ? ` Yoqilgan ${chosen.length} ta strategiyadan ${weak} tasi shu hisobda sinovdan o'tmagan.` : '') });
   } else act(run);
 }
 
@@ -197,6 +216,31 @@ function closeTrade(t) {
 }
 
 const test = (kalitlar) => act(() => send('test', { kalitlar }), SENT);
+const testAll = () => h('button', { onclick: () => test([...S.catalog.keys, 'JAMI']) }, 'Hammasini sinash');
+const testChosen = (on) => h('button', { onclick: () => test([...on, 'JAMI']) }, 'Yoqilganlarini sinash');
+
+/** Sinovdan o'tganlarini yoqadi, keyin ularni birga sinaydi: robot sozlamani buyruqdan oldin oladi. */
+function onlyPassed() {
+  const good = passed();
+  return h('button', { onclick: () => ask({ title: "Faqat o'tganlarini yoqish", yes: 'Yoqish',
+    text: `O'tgan ${good.length} ta strategiya yoqiladi, qolganlari o'chiriladi. Ochiq savdolar kuzatib boriladi. Keyin robot `
+      + "o'tganlarini birga sinab ko'radi.",
+    run: async () => {
+      await send('sozlama', { values: { strategies: good } });
+      delete S.draft.strategies;
+      await send('test', { kalitlar: ['JAMI'] });
+      toast(SENT);
+    } }) }, "Faqat o'tganlarini yoqish");
+}
+
+/** Test qayergacha borgani. */
+function testing() {
+  const t = status().test;
+  return t && { ...t, busy: ['tarix', 'hisoblanmoqda'].includes(t.state),
+    say: { tarix: `MT5 dan tarix olinyapti: ${num(t.bars, 0)} ta sham`, hisoblanmoqda: `Hisoblanyapti: ${t.done} / ${t.total}`,
+      tugadi: `Oxirgi test: ${t.total} tasi tugadi.`, xato: `Test to'xtadi: ${t.text}` }[t.state]
+      ?? `Test to'xtatildi: ${t.done} / ${t.total} tasi tugagan.` };
+}
 
 function save() {
   return act(async () => {
@@ -275,7 +319,63 @@ function drawDay({ from, to, at, sessions, quiet, news, trades }) {
 
 function overview() {
   if (!S.data.seen) return guide();
-  return [figures(), h('div', { class: 'cols' }, h('div', {}, openTrades(), latest()), h('div', {}, limits(), newsList()))];
+  return [renew(), figures(), h('div', { class: 'cols' }, h('div', {}, openTrades(), goLive(), latest()), h('div', {}, limits(), newsList()))];
+}
+
+/** Panel yangilangan, kompyuterdagi robot esa eski qolgan bo'lsa. */
+function renew() {
+  const have = status().version, latest = document.body.dataset.version;
+  if (!have || have.localeCompare(latest, undefined, { numeric: true }) >= 0) return null;
+  return h('section', { id: 'yangilash', class: 'alert' }, h('b', {}, 'Robotni yangilang'),
+    h('p', {}, `Kompyuterda ${have} versiya turibdi, yangisi ${latest}. `, robotLink() || 'Yangi robot dasturini oling',
+      ", robot oynasini yoping va ZIP ni eski robot papkasining ustiga oching (fayllar almashtirilsin). Keyin ",
+      file('3-ishga-tushirish.bat'), " ni oching. Kalit, sozlama va savdolar tarixi o'z joyida qoladi."));
+}
+
+/** Demo hisobdan haqiqiy hisobgacha bo'lgan yo'l, qo'llanmaning 16-bo'limi bo'yicha. */
+function goLive() {
+  if (status().account?.demo !== true || !S.catalog) return null;
+  const tested = testedStep(), watched = watchedStep();
+  const need = tested.done && num(Math.max(...saved('strategies').map((k) => needs(proof(k)))), 0);
+  const steps = [['Haqiqiy narxda sinash', tested], ['Demo hisobda kuzatish', { ...watched, done: tested.done && watched.done }],
+    ['Haqiqiy hisobni ulash', { text: "MT5 da haqiqiy hisobga kiring (hedging turi). Robot papkasidagi sozlama.ini da "
+      + "haqiqiy_hisob = ha deb yozing va robotni qayta oching. Siz «Ishga tushirish» ni bosmaguningizcha savdo boshlanmaydi. "
+      + "Yo'qotsangiz ham hayotingizga ta'sir qilmaydigan puldan boshlang."
+      + (need ? ` Yoqilganlariga kamida ${need}\u00a0${unit()} balans kerak, kamroq bo'lsa signallarning bir qismi o'tkazib yuboriladi.`
+        : '') }]];
+  const at = steps.findIndex(([, x]) => !x.done);
+  return h('section', { id: 'otish' }, h('h2', {}, "Haqiqiy hisobga o'tish"), h('ol', { class: 'path' }, steps.map(([name, x], i) =>
+    h('li', { class: x.done ? 'done' : null, 'aria-current': i === at ? 'step' : null },
+      h('span', { class: 'mark', 'aria-label': x.done ? 'Bajarildi' : null }, x.done ? '✓' : i + 1),
+      h('div', { class: 'what' }, h('b', {}, name), h('span', {}, x.text)), x.button))));
+}
+
+function testedStep() {
+  const on = saved('strategies'), good = passed(), all = proof('JAMI'), t = testing();
+  const left = S.catalog.keys.filter((k) => !proof(k)).length, weak = on.filter((k) => !good.includes(k)).length;
+  if (t?.busy) return { text: t.say };
+  if (left === S.catalog.keys.length) return { button: testAll(), text: "Robot hamma strategiyani MT5 dagi oltin tarixida, spred va "
+    + "komissiya bilan sinaydi." };
+  if (!good.length) return left ? { button: testAll(), text: "Sinalganlaridan o'tgani yo'q. Qolganlarini ham sinab ko'ring." }
+    : { text: "Birorta strategiya ham o'tmadi. Haqiqiy pulga o'tishga hozircha asos yo'q." };
+  if (weak || !on.length) return { button: onlyPassed(), text: `Yoqilgan ${on.length} tadan ${weak} tasi sinovdan o'tmagan, hammasi bo'lib `
+    + `${good.length} tasi o'tgan.` };
+  if (!all || outdated(all)) return { button: testChosen(on), text: "Yoqilganlari alohida o'tgan. Endi ularni birga sinang." };
+  if (all.verdict !== 'otdi') return { text: `Yoqilganlari alohida o'tgan, birga esa yo'q: ${all.why}.` };
+  return { done: true, text: `Yoqilgan ${on.length} tasi alohida ham, birga ham o'tgan.${lucky()}` };
+}
+
+function watchedStep() {
+  const on = saved('strategies'), live = (S.results?.strategies ?? []).filter((x) => on.includes(x.key));
+  const count = live.reduce((n, x) => n + x.trades, 0), average = live.reduce((n, x) => n + x.r, 0) / count;
+  const need = `Kamida ${DEMO_DAYS} kun va ${DEMO_TRADES} ta savdo yig'ilsin.`;
+  if (!count) return { text: `Narxlar haqiqiy bozorniki, faqat pul haqiqiy emas. ${need}` };
+  const days = Math.floor((now() - Math.min(...live.map((x) => x.first))) / 86400), tested = proof('JAMI')?.all?.avg_r;
+  const enough = days >= DEMO_DAYS && count >= DEMO_TRADES, close = average >= (tested ?? 0) / 2;
+  return { done: enough && close, text: `${days} kunda ${count} ta savdo, o'rtacha ${num(average, 2, true)}R`
+    + (tested == null ? '.' : ` (sinovda ${num(tested, 2, true)}R edi).`)
+    + (!enough ? ` ${need}` : average <= 0 ? " Natija zararda, haqiqiy pulga o'tmang."
+      : close ? '' : ' Sinovdagidan ancha past, hozircha demoda qoling.') };
 }
 
 const file = (name) => h('b', { class: 'file' }, name);
@@ -295,7 +395,7 @@ function guide() {
 
 const robotLink = () => {
   const zip = document.body.dataset.robot; // panel ZIP'dan ochilgan bo'lsa, robot dasturi ham shu yerda turadi
-  return zip && h('a', { href: zip, download: zip }, 'Robot dasturini yuklab oling');
+  return zip && h('a', { href: zip, download: 'oltin-robot.zip' }, 'Robot dasturini yuklab oling');
 };
 
 const iniLink = () => h('a', { href: 'api.php?q=sozlama_ini', download: 'sozlama.ini' }, 'sozlama.ini faylini yuklab oling');
@@ -464,24 +564,39 @@ function report(name, r) {
       r.curve?.length > 1 && memo(`c${r.key}`, r.curve, () => lineChart({ points: r.curve, label: `${name}: yig'ilgan natija`,
         show: (v, step) => `${num(v, step && step >= 1 ? 0 : 1, !step)}R`, split: { ts: r.split, text: 'Tekshiruv' } }))),
     r.from && h('p', { class: 'dim' }, `Tarix ${date(r.from)} dan ${date(r.to)} gacha, ${when(r.at)} da sinalgan.`,
-      r.min_balance > balance ? ` Kamida ${num(r.min_balance, 0)}\u00a0$ balans kerak: hozirgisi bilan signallarining bir qismi o'tkazib yuboriladi.` : ''));
+      needs(r) > balance ? ` Kamida ${num(needs(r), 0)}\u00a0${unit()} balans kerak: hozirgisi bilan signallarining bir qismi `
+        + "o'tkazib yuboriladi." : ''));
+}
+
+/** Sinov xulosasi: nechtasi o'tdi va endi nima qilish mumkin. */
+function outcome() {
+  const known = S.catalog.keys.filter((k) => S.reports.has(k)), here = known.filter(proof), good = passed();
+  if (!known.length) return null;
+  if (!here.length) return h('p', { class: 'warn' }, "Natijalar boshqa hisobda olingan. Spred va komissiya har xil bo'lishi mumkin, "
+    + 'shu hisobda qaytadan sinang.');
+  const count = (verdict) => here.filter((k) => proof(k).verdict === verdict).length;
+  const parts = [[good.length, "tasi o'tdi"], [count('otmadi'), "tasi o'tmadi"], [count('kam'), 'tasida savdo kam']]
+    .filter(([n]) => n).map(([n, text]) => `${n} ${text}`).join(', ');
+  return h('div', { class: 'outcome' },
+    h('p', {}, `Sinalgan ${here.length} tadan ${good.length ? '' : "o'tgani yo'q: "}${parts}.`,
+      good.length > 0 && (lucky() || (wide() && " Bir qismi tasodifan o'tgan bo'lishi mumkin, avval demoda kuzating."))),
+    good.length > 0 && !same(good, saved('strategies')) && onlyPassed());
 }
 
 function tester(on) {
-  const t = status().test, busy = t && ['tarix', 'hisoblanmoqda'].includes(t.state), all = S.reports.get('JAMI');
-  const text = !t ? null : { tarix: `MT5 dan tarix olinyapti: ${num(t.bars, 0)} ta sham`, hisoblanmoqda: `Hisoblanyapti: ${t.done} / ${t.total}`,
-    tugadi: `Oxirgi test: ${t.total} tasi tugadi.`, xato: `Test to'xtadi: ${t.text}` }[t.state] ?? `Test to'xtatildi: ${t.done} / ${t.total} tasi tugagan.`;
+  const t = testing(), all = S.reports.get('JAMI');
   return h('section', { id: 'test' }, h('h2', {}, 'Tarixda sinash'),
     h('p', { class: 'dim' }, "Robot MT5 dagi oltin tarixini olib, strategiyalarni shunda sinaydi. Jonli savdo bunga to'xtamaydi. "
       + "O'tgan natija kelajakdagi foydani kafolatlamaydi."),
-    text && h('p', { class: t.state === 'xato' ? 'bad' : '' }, text),
-    busy && h('div', { class: 'meter', role: 'meter', 'aria-label': 'Test', 'aria-valuemin': 0, 'aria-valuemax': t.total, 'aria-valuenow': t.done },
+    t && h('p', { class: t.state === 'xato' ? 'bad' : '' }, t.say),
+    t?.busy && h('div', { class: 'meter', role: 'meter', 'aria-label': 'Test', 'aria-valuemin': 0, 'aria-valuemax': t.total, 'aria-valuenow': t.done },
       h('i', { style: { width: percent(t.total ? t.done / t.total : 0) } })),
-    h('div', { class: 'row' }, busy
-      ? h('button', { onclick: () => act(() => send('test_toxtat'), SENT) }, "Testni to'xtatish")
-      : [h('button', { onclick: () => test([...on, 'JAMI']) }, 'Yoqilganlarini sinash'),
-        h('button', { onclick: () => test([...S.catalog.keys, 'JAMI']) }, 'Hammasini sinash')]),
-    all && report('Yoqilganlari birga:', all));
+    h('div', { class: 'row' }, t?.busy ? h('button', { onclick: () => act(() => send('test_toxtat'), SENT) }, "Testni to'xtatish")
+      : [testChosen(on), testAll()]),
+    !t?.busy && outcome(),
+    all && [outdated(all) && h('p', { class: 'warn' }, "Bu natija eskirgan: yoqilgan strategiyalar yoki risk sozlamalari o'zgargan. "
+      + 'Qaytadan sinang.'),
+      report('Yoqilganlari birga:', all)]);
 }
 
 // --- Xabarlar --------------------------------------------------------------------------------------------

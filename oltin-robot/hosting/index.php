@@ -6,7 +6,7 @@ if (PHP_VERSION_ID < 80000) {
         . 'cPanel > Select PHP Version (yoki MultiPHP Manager) bo\'limida 8.1 yoki undan yangisini tanlang.';
     exit;
 }
-define('PANEL_VERSION', '1.0.0');
+define('PANEL_VERSION', '1.1.0');
 require __DIR__ . '/lib/common.php';
 require __DIR__ . '/lib/page.php';
 page_main();

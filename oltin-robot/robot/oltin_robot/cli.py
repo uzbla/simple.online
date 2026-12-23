@@ -30,6 +30,7 @@ from .tester import Tester
 
 SETUP = 2  # sozlashda xato: odam tuzatmaguncha qayta urinishdan foyda yo'q (3-ishga-tushirish.bat shunga qaraydi)
 VERDICTS = {"otdi": "O'TDI", "otmadi": "o'tmadi", "kam": "savdo kam"}
+LAST = "oxirgi-hisob.txt"  # robot oxirgi ishlagan hisob raqami
 
 
 class Console:
@@ -148,8 +149,11 @@ def start(config: Config, mt5, *, out, sleep, clock, fetch) -> None:
         out(f"Oltin robot {VERSION}. Panel: {config.url.rsplit('/', 1)[0]}/")
         broker = MT5Broker(mt5, config.symbol, config.allow_real, clock=clock, sleep=sleep)
         login = _wait_for_mt5(broker, config, link, out, sleep)
-        path = config.folder / f"robot-{login}.db"
+        path, last = config.folder / f"robot-{login}.db", _last_db(config.folder)
         store = Store(path)
+        if path != last:  # boshqa hisobdan o'tildi: bu yerdagi eski ruxsat o'tmaydi, savdoni faqat panel boshlaydi
+            store.set("panel", store.get("panel", {}) | {"running": False, "version": None})
+        (config.folder / LAST).write_text(str(login), encoding="utf-8")
         if not broker.synced:  # bozor yopiq: server vaqti farqini oxirgi safargidan olamiz
             broker.offset = store.get("offset", broker.offset)
         news = Calendar(fetch, store.get("news"))
@@ -174,6 +178,14 @@ def start(config: Config, mt5, *, out, sleep, clock, fetch) -> None:
                 t.join(2)
             store.close()
             mt5.shutdown()
+
+
+def _last_db(folder: Path) -> Path | None:
+    """Robot oxirgi marta ishlagan hisobning bazasi."""
+    if (folder / LAST).exists():
+        path = folder / f"robot-{(folder / LAST).read_text(encoding='utf-8').strip()}.db"
+        return path if path.exists() else None
+    return max(folder.glob("robot-*.db"), key=lambda f: f.stat().st_mtime, default=None)  # 1.0.0 dan yangilangan robot
 
 
 def _loop(runner: Runner, store: Store, out, sleep) -> None:
@@ -212,9 +224,9 @@ def _wait_for_mt5(broker: MT5Broker, config: Config, link: Link, out, sleep) -> 
             if str(e) != told:
                 told = str(e)
                 out(f"Kutyapman. {told}")
-            known = sorted(config.folder.glob("robot-*.db"), key=lambda f: f.stat().st_mtime)
-            if known:
-                sync = sync or PanelSync(link, Store(known[-1]))
+            last = _last_db(config.folder)
+            if last:
+                sync = sync or PanelSync(link, Store(last))
                 sync.status = {"ts": broker.now(), "version": VERSION, "state": "xato", "reasons": [told], "running": False}
                 sync.exchange_once()
             sleep(10)
@@ -259,7 +271,7 @@ def fetch_history(config: Config, mt5, *, out, sleep, clock, fetch=None) -> Path
     out("Tarix MT5 dan olinyapti...")
     m5, h1 = broker.history("M5"), broker.history("H1")
     path = config.folder / "tarix" / "xauusd.npz"
-    history.save(path, Market(m5, h1), {"symbol": broker.symbol.name, "costs": broker.costs(m5)})
+    history.save(path, Market(m5, h1), broker.terms(m5))
     for b in (m5, h1):
         out(f"{b.tf}: {len(b)} ta sham, {_date(b.t[0])} dan {_date(b.end[-1])} gacha")
     return path

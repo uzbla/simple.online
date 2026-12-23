@@ -166,6 +166,7 @@ KATALOG = {
                 "group": "Limitlar", "hint": "", "unit": "ta"},
                {"key": "news_filter", "kind": "belgi", "lo": 0, "hi": 0, "step": 0, "default": True, "label": "Yangilik",
                 "group": "Filtrlar", "hint": "", "unit": ""}],
+    "defaults": {"risk_pct": 0.5, "loss_streak": 3, "news_filter": True, "strategies": []},
 }
 
 

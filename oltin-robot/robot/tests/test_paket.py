@@ -5,11 +5,14 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import zipfile
 from pathlib import Path
 
 import pytest
 from panel_server import HOSTING, Brauzer, PanelServer
+
+from oltin_robot import VERSION
 
 ROBOT = Path(__file__).resolve().parents[1]
 LOYIHA = ROBOT.parent
@@ -56,6 +59,27 @@ def test_hostingda_ochilganda_fayllarni_sayt_oqiy_oladi():
         assert {x.external_attr >> 16 & 0o777 for x in z.infolist()} == {0o644}
 
 
+def test_fayl_ozgarsa_sanasi_ham_ozgaradi():
+    """PHP (opcache) va Python (.pyc) fayl yangilanganini sanasidan biladi. Sana bir xil bo'lsa, panel yoki robot ustidan
+    yangilanganda eski kod ishlab qolaveradi."""
+    sana = lambda mazmun: zipfile.ZipFile(io.BytesIO(yigish._zip({"a.py": mazmun}))).infolist()[0].date_time
+    assert sana(b'VERSION = "1.0.0"') != sana(b'VERSION = "1.1.0"')
+    assert sana(b'VERSION = "1.0.0"') == sana(b'VERSION = "1.0.0"')  # kod o'zgarmasa, ZIP ham o'zgarmaydi
+    bugun = time.gmtime()[:6]
+    with zipfile.ZipFile(io.BytesIO(yigish.panel_zip())) as z:
+        assert all((2025, 1, 1) <= x.date_time < bugun and x.date_time != (2026, 1, 1, 0, 0, 0) for x in z.infolist())
+
+
+def test_ustidan_yangilanganda_malumotlar_qoladi(panel, robot):
+    """Yangi ZIP eskisining ustiga ochiladi: parol, savdolar, kalit va sozlama ZIP ichida bo'lmasa, o'z joyida qoladi."""
+    assert {f for f in panel if f.startswith("oltin/data/")} == {"oltin/data/.htaccess", "oltin/data/index.html"}
+    assert {f.split("/")[0] for f in robot} == {*BATLAR, "requirements.txt", "oltin_robot"}
+
+
+def test_panel_va_robot_versiyasi_bir_xil(panel):
+    assert f"define('PANEL_VERSION', '{VERSION}');" in panel["oltin/index.php"].decode()
+
+
 def test_tayyor_zip_eskirib_qolmagan(panel, robot):
     tayyor = ichi((LOYIHA / "oltin-panel.zip").read_bytes())
     ichki = "oltin/oltin-robot.zip"
@@ -74,7 +98,7 @@ def test_zipdan_ochilgan_panel_va_robot_bir_biriga_ulanadi(tmp_path, panel):
     try:
         egasi = Brauzer(server)
         egasi.install()
-        assert 'data-robot="oltin-robot.zip"' in egasi.get("").text
+        assert 'data-robot="oltin-robot.zip?v=' in egasi.get("").text
         with zipfile.ZipFile(io.BytesIO(egasi.get("oltin-robot.zip").body)) as z:
             z.extractall(tmp_path / "kompyuter")
         (tmp_path / "kompyuter" / "sozlama.ini").write_bytes(egasi.get("api.php?q=sozlama_ini").body)

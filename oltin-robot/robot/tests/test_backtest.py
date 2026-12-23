@@ -6,6 +6,7 @@ import pytest
 from oltin_robot import backtest as bt
 from oltin_robot import history
 from oltin_robot.bars import Market, resample
+from oltin_robot.brokers.base import Symbol
 from oltin_robot.catalog import ALL_KEYS
 from oltin_robot.settings import Settings
 
@@ -108,15 +109,19 @@ def test_har_xarajat_aniq_miqdorda_hisobga_olinadi(qisqa):
 
 def test_tarix_fayli_va_parallel_hisob(qisqa, tmp_path):
     f = tmp_path / "tarix.npz"
-    history.save(f, qisqa, {"symbol": "XAUUSDm", "costs": {"commission": 7, "min_spread": 0.4}})
+    history.save(f, qisqa, {"symbol": "XAUUSDm", "costs": {"commission": 7, "min_spread": 0.4},
+                            "lot": {"value": 90.0, "vol_min": 0.02, "vol_step": 0.02, "vol_max": 50.0}})
     m, meta = history.load(f)
     assert meta["symbol"] == "XAUUSDm"
     np.testing.assert_array_equal(m.m5.c, qisqa.m5.c)
     np.testing.assert_array_equal(m.h1.end, qisqa.h1.end)
-    kalit = ["28:M15", "12:H4", "31:H1"]
+    kalit = ["28:M15", "12:H4", "JAMI"]
     natija = dict(bt.run_many(f, kalit, Settings(), workers=2))
     assert set(natija) == set(kalit)
-    assert natija["28:M15"] == bt.report(m, "28:M15", Settings(), costs=bt.Costs(commission=7, min_spread=0.4))
+    shart = {"costs": bt.Costs(commission=7, min_spread=0.4),
+             "symbol": Symbol(value=90, vol_min=0.02, vol_step=0.02, vol_max=50)}
+    assert natija["28:M15"] == bt.report(m, "28:M15", Settings(), **shart)
+    assert natija["JAMI"] == bt.report(m, "JAMI", Settings(), **shart)
     ish = bt.run_many(f, [*ALL_KEYS], Settings(), workers=1)
     boshi = time.monotonic()
     next(ish)
@@ -163,7 +168,21 @@ def test_jamlangan_sinov_haqiqiy_limitlar_bilan(qisqa):
     r = bt.report(qisqa, bt.COMBINED, s, balance=5000)
     alohida = [bt.report(qisqa, k, s, balance=5000)["all"]["trades"] for k in s.strategies]
     assert r["key"] == "JAMI" and 0 < r["all"]["trades"] < sum(alohida)
+    assert r["settings"]["strategies"] == ["28:M15", "88:M5"] and r["settings"]["day_loss_pct"] == 1.0
+    assert r["risk_pct"] == 0.5 and "news_before" not in r["settings"]  # sinovda yangilik filtri yo'q
     assert bt.report(qisqa, bt.COMBINED, s, balance=50)["all"]["trades"] == 0  # 50$ ga 0.01 lot ham ko'p
+
+
+@pytest.mark.parametrize("key", ["88:M5", bt.COMBINED])
+def test_hisob_boshqa_valyutada_bolsa_ham_natija_bir_xil(qisqa, key):
+    """So'm hisobida 1 lotning narxi, svop, komissiya va balans birga 12 000 barobar katta."""
+    kurs, s = 12_000, Settings(strategies=("28:M15", "88:M5"))
+    a = bt.report(qisqa, key, s, costs=bt.Costs(commission=7, swap_long=-30), balance=5000)
+    z = bt.report(qisqa, key, s, costs=bt.Costs(commission=7 * kurs, swap_long=-30 * kurs), balance=5000 * kurs,
+                  symbol=Symbol(value=100 * kurs))
+    assert a["all"]["trades"] > 20 and z["verdict"] == a["verdict"]
+    assert z["all"] == pytest.approx(a["all"], abs=0.02)  # puldagi tiyinlar har xil yaxlitlanadi
+    assert z["min_balance"] == pytest.approx(a["min_balance"] * kurs, rel=0.01)
 
 
 def test_yakka_sinovda_umumiy_limitlar_xalaqit_bermaydi(qisqa):

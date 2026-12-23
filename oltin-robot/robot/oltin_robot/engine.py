@@ -125,6 +125,7 @@ class Engine:
         self.obstacle: str | None = None  # tashqi to'siq: AutoTrading o'chiq, narx kelmayapti va h.k.
         self.block: str | None = None  # hozir yangi savdo ochilmasligining sababi
         self.floating = 0.0
+        self._bare: set[int] = set()  # hozir SL siz turgan pozitsiyalar
         self._noted: set[tuple] = set()
         self._saved_risk = None
 
@@ -164,6 +165,7 @@ class Engine:
         orders = {o.ticket: o for o in self.broker.orders()}  # avval orderlar: shu orada ishlagani pozitsiyalarda chiqadi
         positions = {p.ticket: p for p in self.broker.positions()}
         self.floating = 0.0
+        self._bare = {ticket for ticket, p in positions.items() if not p.sl}
         for t in list(self.trades):
             before = [(x.state, x.ticket) for x in t.legs]
             for k, leg in enumerate(t.legs):
@@ -228,7 +230,7 @@ class Engine:
                 tp = t.tp1 if t.tp1 is not None else t.tp
                 target = "yo'q" if tp is None else f"{tp:.2f}"
                 self.store.log("savdo", f"{t.title} ochildi: {t.lots:g} lot, kirish {t.entry:.2f}, SL {t.sl:.2f}, "
-                               f"TP {target}, risk {t.risk_usd:.2f}$ ({t.risk_pct:.2f}%)", now)
+                               f"TP {target}, risk {t.risk_usd:.2f}{self.broker.symbol.unit} ({t.risk_pct:.2f}%)", now)
         elif "kutmoqda" in states:
             t.state = "kutmoqda"
         elif "yopildi" in states:
@@ -238,8 +240,8 @@ class Engine:
             t.result_r = round(t.result_usd / t.risk_usd, 3) if t.risk_usd else 0.0
             t.reason = done[-1].reason
             self.book.closed(now, t.result_usd, t.result_r)
-            self.store.log("savdo", f"{t.title} yopildi: {t.result_usd:+.2f}$ ({t.result_r:+.1f}R), "
-                           f"sabab: {t.reason}", now)
+            self.store.log("savdo", f"{t.title} yopildi: {t.result_usd:+.2f}{self.broker.symbol.unit} "
+                           f"({t.result_r:+.1f}R), sabab: {t.reason}", now)
         elif "yuborilmoqda" not in states:
             t.state = "bekor"
             t.closed = now
@@ -271,8 +273,18 @@ class Engine:
                 self._close(t, "Savdo vaqti tugadi")
             elif t.tf in INTRADAY and is_friday_close(now):
                 self._close(t, "Juma yopilishi")
+            elif self._bare & {x.ticket for x in t.legs}:
+                self._restore_sl(t)
             else:
                 self._follow(t, now)
+
+    def _restore_sl(self, t: Trade) -> None:
+        """SL siz qolgan savdo yana himoyalanadi: uni MT5 da adashib o'chirib yuborish mumkin."""
+        tick = self.broker.tick()
+        if t.side * ((tick.bid if t.side > 0 else tick.ask) - t.sl) <= 0:
+            self._close(t, "SL")
+        elif self._move_sl(t, t.sl):
+            self.store.log("ogoh", f"{t.title}: SL yo'q edi, {t.sl:.2f} ga qayta qo'yildi", self.broker.now())
 
     def _follow(self, t: Trade, now: int) -> None:
         """Yangi yopilgan shamlarda chiqish qoidasi va trailing."""
@@ -416,7 +428,7 @@ class Engine:
         lots = lot_size(balance, risk_pct, dist, sym.value, sym.vol_min, sym.vol_step, sym.vol_max)
         if not lots:
             need = math.ceil(min_balance(dist, risk_pct, sym.value, sym.vol_min) - 1e-6)
-            raise Skip(f"lot {sym.vol_min:g} dan kichik chiqdi, bunga kamida {need}$ balans kerak")
+            raise Skip(f"lot {sym.vol_min:g} dan kichik chiqdi, bunga kamida {need}{sym.unit} balans kerak")
         room = s.max_leverage * balance / (sym.value * entry) - sum(t.open_lots for t in self.trades)
         lots = min(lots, math.floor(room / sym.vol_step + 1e-9) * sym.vol_step)
         if lots < sym.vol_min - 1e-9:

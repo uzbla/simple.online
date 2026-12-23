@@ -64,9 +64,15 @@ function h(string $s): string
     return htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
 
+/** Manzil fayl mazmuniga bog'liq: panel yangilansa, brauzer eski nusxani ishlatmaydi. */
+function asset(string $file): string
+{
+    return $file . '?v=' . substr((string) md5_file(dirname(__DIR__) . "/$file"), 0, 8);
+}
+
 function show_page(string $title, string $body): void
 {
-    $v = PANEL_VERSION;
+    [$icon, $css, $ui, $app] = array_map('asset', ['assets/icon.svg', 'assets/app.css', 'assets/ui.js', 'assets/app.js']);
     echo <<<HTML
     <!doctype html>
     <html lang="uz">
@@ -76,10 +82,10 @@ function show_page(string $title, string $body): void
     <meta name="robots" content="noindex">
     <title>$title</title>
     <meta name="theme-color" content="#14275a">
-    <link rel="icon" href="assets/icon.svg?v=$v">
-    <link rel="stylesheet" href="assets/app.css?v=$v">
-    <script src="assets/ui.js?v=$v" defer></script>
-    <script src="assets/app.js?v=$v" defer></script>
+    <link rel="icon" href="$icon">
+    <link rel="stylesheet" href="$css">
+    <script src="$ui" defer></script>
+    <script src="$app" defer></script>
     </head>
     $body
     </html>
@@ -115,6 +121,7 @@ function show_password_form(bool $new, string $error): void
 
 function show_app(string $csrf): void
 {
-    $robot = is_file(dirname(__DIR__) . '/oltin-robot.zip') ? ' data-robot="oltin-robot.zip"' : '';
-    show_page('Oltin robot', "<body data-csrf=\"$csrf\"$robot><div id=\"app\"></div></body>");
+    $version = PANEL_VERSION;
+    $robot = is_file(dirname(__DIR__) . '/oltin-robot.zip') ? ' data-robot="' . asset('oltin-robot.zip') . '"' : '';
+    show_page('Oltin robot', "<body data-csrf=\"$csrf\" data-version=\"$version\"$robot><div id=\"app\"></div></body>");
 }

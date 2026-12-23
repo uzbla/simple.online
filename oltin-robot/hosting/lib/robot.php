@@ -52,8 +52,15 @@ function robot_main(): void
 function save_from_robot(PDO $db, stdClass $data): void
 {
     $journal = $data->journal;
-    if (kv($db, 'journal') !== $journal) {
+    $before = kv($db, 'journal');
+    if ($before !== $journal) {
         kv_set($db, 'journal', $journal);
+    }
+    if ($before !== null && $before !== $journal) { // boshqa hisob: demo uchun berilgan ruxsat haqiqiy pulga o'tib ketmasin
+        set_running($db, false);
+        kv_set($db, 'switched', true);
+        run($db, "UPDATE commands SET state = 'eskirdi', result = 'Boshqa hisob ulandi, buyruq bekor qilindi'
+                  WHERE state IN ('navbatda', 'yuborildi')");
     }
     kv_set($db, 'status', $data->status ?? new stdClass());
     kv_set($db, 'seen', time());
@@ -73,6 +80,7 @@ function save_from_robot(PDO $db, stdClass $data): void
             [$journal, $journal]);
     }
     foreach ((array) ($data->reports ?? []) as $r) {
+        $r->journal = $journal;
         run($db, 'REPLACE INTO reports VALUES (?, ?, ?)', [(string) $r->key, time(), json_encode($r, JSON_FLAGS)]);
     }
     foreach ((array) ($data->acks ?? []) as $a) {

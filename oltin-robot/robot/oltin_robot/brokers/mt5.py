@@ -72,6 +72,7 @@ class MT5Broker:
         self._stamp: float | None = None
         self._vote: tuple[int, int] = (0, 0)
         self._login: int | None = None
+        self._unit = "$"
         self._filling: dict[bool, int] = {}
 
     # --- ulanish ---------------------------------------------------------------------
@@ -85,14 +86,15 @@ class MT5Broker:
         if info is None or not info.login:
             raise SetupError("MT5 ochiq, lekin hisobga kirilmagan. MT5 da File > Login to Trade Account orqali kiring.")
         if info.trade_mode == 2 and not self.allow_real:
-            raise SetupError("MT5 da haqiqiy pulli hisob ochiq. Robot faqat demo hisobda ishlaydi. Demo hisobga o'ting yoki "
-                             "xavfini tushunsangiz, sozlama.ini faylida haqiqiy_hisob = ha deb yozing.")
+            raise SetupError("MT5 da haqiqiy pulli hisob ochiq, robotga esa unda ishlashga ruxsat berilmagan. Ruxsat berish "
+                             "uchun sozlama.ini faylida haqiqiy_hisob = ha deb yozing va robotni qayta oching, yoki demo "
+                             "hisobga o'ting.")
         if info.margin_mode != 2:
             raise SetupError("Hisob hedjlash turida emas. Robotga bir vaqtda bir necha savdo ochiladigan "
-                             "(hedging) hisob kerak. Exness'da yangi MT5 demo hisob oching.")
+                             "(hedging) hisob kerak. Brokerda shu turdagi yangi MT5 hisob oching.")
         if self._login not in (None, int(info.login)):
             raise SetupError(OTHER_ACCOUNT)
-        self._login = int(info.login)
+        self._login, self._unit = int(info.login), "$" if info.currency == "USD" else f" {info.currency}"
         self._choose_symbol()
         for _ in range(40):  # server vaqtini aniqlash uchun bir necha yangi tik kerak
             try:
@@ -126,7 +128,7 @@ class MT5Broker:
         value = s.trade_tick_value / s.trade_tick_size if s.trade_tick_value and s.trade_tick_size else s.trade_contract_size
         self._info = s
         self.symbol = Symbol(self._name, int(s.digits), float(value), float(s.volume_min), float(s.volume_step),
-                             float(s.volume_max), float(s.trade_stops_level * s.point))
+                             float(s.volume_max), float(s.trade_stops_level * s.point), self._unit)
 
     def problems(self) -> list[str]:
         """Savdoga to'sqinlik qilayotgan narsalar, panelda ko'rsatiladi.
@@ -309,6 +311,12 @@ class MT5Broker:
         return {"slippage": 0.05, "commission": round(paid / lots, 2) if lots and paid > 0 else 0.0,
                 "swap_long": night(s.swap_long), "swap_short": night(s.swap_short),
                 "min_spread": round(float(np.median(usual)) if len(usual) else 0.3, 4)}
+
+    def terms(self, m5: Bars) -> dict:
+        """Tarix bilan birga saqlanadigan shartlar: backtest aynan shu hisobdagidek hisoblasin."""
+        s = self.symbol
+        return {"symbol": s.name, "costs": self.costs(m5),
+                "lot": {"value": s.value, "vol_min": s.vol_min, "vol_step": s.vol_step, "vol_max": s.vol_max}}
 
     def margin(self, lots: float) -> float:
         """Shu lotni ochish uchun kerakli marja."""

@@ -61,7 +61,7 @@ class Tester:
     def _load(self, broker, keys, settings, balance):
         m5 = yield from broker.history_parts("M5")
         h1 = yield from broker.history_parts("H1")
-        meta = {"symbol": broker.symbol.name, "costs": broker.costs(m5)}
+        meta = broker.terms(m5)
         self._show(state="hisoblanmoqda", bars=len(m5))
         self._worker = threading.Thread(target=self._work, args=(Market(m5, h1), meta, keys, settings, balance), daemon=True)
         self._worker.start()

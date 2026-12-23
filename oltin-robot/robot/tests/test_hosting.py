@@ -179,6 +179,48 @@ def test_yangi_jurnal_eskisi_bilan_aralashmaydi(egasi, robot):
     assert [t["note"] for t in egasi.holat()["trades"]] == ["yangi"]
 
 
+def test_boshqa_hisob_ulansa_ishga_tushirish_qayta_soraladi(egasi, robot):
+    """Demo uchun bosilgan «Ishga tushirish» haqiqiy pulli hisobga o'zi o'tib ketmasin."""
+    yurish = lambda: robot.send(status={}, settings_version=None)["settings"]["running"]
+    egasi.do("yurish", on=True)
+    assert yurish() is True and yurish() is True  # shu hisobda robot qayta yonsa ham savdo davom etadi
+    robot.journal = "b" * 16
+    assert yurish() is False and egasi.holat()["settings"]["running"] is False
+    egasi.do("yurish", on=True)
+    assert yurish() is True and yurish() is True
+    robot.journal = "a" * 16
+    assert yurish() is False
+
+
+def test_birinchi_ulangan_robot_boshqa_hisob_hisoblanmaydi(server, egasi):
+    egasi.do("yurish", on=True)
+    assert SoxtaRobot(server, kalit(egasi)).send(status={})["settings"]["running"] is True
+    assert egasi.holat()["switched"] is False
+
+
+def test_hisob_almashgani_ishga_tushirguncha_aytib_turiladi(egasi, robot):
+    almashgan = lambda: egasi.holat()["switched"]
+    egasi.do("yurish", on=True)
+    assert almashgan() is False
+    robot.journal = "b" * 16
+    robot.send(status={})
+    egasi.do("yurish", on=False)
+    robot.send(status={})
+    assert almashgan() is True
+    egasi.do("yurish", on=True)
+    robot.send(status={})
+    assert almashgan() is False
+
+
+def test_boshqa_hisobga_oldingisining_buyrugi_bormaydi(egasi, robot):
+    robot.send(status={}, trades=[[1, savdo(id=1)]])
+    assert egasi.do("yop", savdo=1).status == 200  # savdo raqami faqat o'sha hisobniki
+    robot.journal = "b" * 16
+    assert robot.send(status={})["commands"] == []
+    c = egasi.holat()["commands"][0]
+    assert c["state"] == "eskirdi" and "Boshqa hisob" in c["result"]
+
+
 def test_hodisalar_cheksiz_yigilmaydi(server, robot):
     for k in range(0, 5200, 400):
         robot.send(status={}, events=[{"id": k + j + 1, "ts": 1, "level": "x", "text": "y"} for j in range(400)])
@@ -274,6 +316,18 @@ def test_test_buyrugi(egasi, robot):
     assert h["verdict"] == "kam" and h["at"] > 0
 
 
+def test_sinov_shu_hisobda_otganmi_bilinadi(egasi, robot):
+    """Spred va komissiya hisobga qarab har xil: demoda olingan natija haqiqiy hisobniki emas."""
+    shu = lambda: {r["key"]: r["here"] for r in egasi.get("api.php?q=hisobot").json["reports"]}
+    robot.send(status={}, reports=[{"key": "1:H1", "verdict": "otdi"}, {"key": "1:H4", "verdict": "otdi"}])
+    assert shu() == {"1:H1": True, "1:H4": True}
+    robot.journal = "b" * 16
+    robot.send(status={})
+    assert shu() == {"1:H1": False, "1:H4": False}
+    robot.send(status={}, reports=[{"key": "1:H1", "verdict": "kam"}])
+    assert shu() == {"1:H1": True, "1:H4": False}
+
+
 def test_yopilgan_savdoga_yopish_buyrugi_yoq(egasi, robot):
     robot.send(status={}, trades=[[1, savdo(1, "yopildi")]])
     assert egasi.do("yop", savdo=1).status == 404
@@ -318,14 +372,16 @@ def test_csv(egasi, robot):
     qatorlar = r.text.splitlines()
     assert qatorlar[0] == "sep=;" and len(qatorlar) == 3
     ustun = dict(zip(qatorlar[1].split(";"), qatorlar[2].split(";")))
-    assert ustun["Natija, $"] == "-12,5" and ustun["Yopildi"] == "2025-12-18 01:33" and ustun["Tomon"] == "BUY"
+    assert ustun["Natija, USD"] == "-12,5" and ustun["Yopildi"] == "2025-12-18 01:33" and ustun["Tomon"] == "BUY"
+    robot.send(status={"account": {"currency": "UZS"}})
+    assert "Risk, UZS;Natija, UZS;" in egasi.get("api.php?q=csv").text
 
 
 def test_strategiyalar_boyicha_jonli_natija(egasi, robot):
     y = lambda i, r, **k: [i, savdo(i, "yopildi", result_r=r, result_usd=r * 50, closed=1_766_000_000 + i * 100, **k)]
     robot.send(status={}, trades=[y(1, 2), y(2, -1), y(3, 1, sid=28, tf="M15"), [4, savdo(4)]])
     j = {x["key"]: x for x in egasi.get("api.php?q=natija").json["strategies"]}
-    assert j["1:H1"] == {"key": "1:H1", "trades": 2, "wins": 1, "r": 1.0, "usd": 50.0}
+    assert j["1:H1"] == {"key": "1:H1", "trades": 2, "wins": 1, "r": 1.0, "usd": 50.0, "first": 1_766_000_100}
     assert j["28:M15"]["trades"] == 1
     assert [p[1] for p in egasi.get("api.php?q=natija").json["curve"]] == [100.0, 50.0, 100.0]
 

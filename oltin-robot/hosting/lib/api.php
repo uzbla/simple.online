@@ -40,9 +40,11 @@ function api_read(PDO $db, string $what): void
             return;
         case 'hisobot':
             $out = [];
+            $journal = kv($db, 'journal');
             foreach (rows($db, 'SELECT ts, data FROM reports ORDER BY key') as $r) {
                 $report = json_decode($r['data']);
                 $report->at = (int) $r['ts'];
+                $report->here = ($report->journal ?? $journal) === $journal; // spred va komissiya har hisobda boshqacha
                 $out[] = $report;
             }
             send_json(['reports' => $out]);
@@ -76,6 +78,7 @@ function read_state(PDO $db, int $rev, int $event): array
         'now' => time(),
         'seen' => (int) kv($db, 'seen', 0),
         'journal' => $journal,
+        'switched' => (bool) kv($db, 'switched', false),
         'status' => kv($db, 'status'),
         'catalog' => kv($db, 'catalog')?->version,
         'settings' => settings_now($db),
@@ -93,7 +96,7 @@ function read_state(PDO $db, int $rev, int $event): array
 function read_results(PDO $db): array
 {
     $journal = (string) kv($db, 'journal', '');
-    $strategies = rows($db, "SELECT sid || ':' || tf AS key, COUNT(*) AS trades, SUM(r > 0) AS wins, SUM(r) AS r, SUM(usd) AS usd
+    $strategies = rows($db, "SELECT sid || ':' || tf AS key, COUNT(*) AS trades, SUM(r > 0) AS wins, SUM(r) AS r, SUM(usd) AS usd, MIN(closed) AS first
                              FROM trades WHERE journal = ? AND state = 'yopildi' GROUP BY sid, tf ORDER BY sid", [$journal]);
     $curve = [];
     $total = 0.0;
@@ -109,7 +112,7 @@ function read_results(PDO $db): array
     }
     return [
         'strategies' => array_map(fn ($s) => ['key' => $s['key'], 'trades' => (int) $s['trades'], 'wins' => (int) $s['wins'],
-            'r' => round((float) $s['r'], 2), 'usd' => round((float) $s['usd'], 2)], $strategies),
+            'r' => round((float) $s['r'], 2), 'usd' => round((float) $s['usd'], 2), 'first' => (int) $s['first']], $strategies),
         'curve' => $curve,
     ];
 }
@@ -132,10 +135,11 @@ function send_csv(PDO $db, int $tz): void
         }
         return strpbrk($x, ";\"\n") === false ? $x : '"' . str_replace('"', '""', $x) . '"';
     };
+    $unit = kv($db, 'status')?->account?->currency ?? 'USD';
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="oltin-savdolar.csv"');
     $lines = [['Raqam', 'Strategiya', 'Nomi', 'Taymfreym', 'Tomon', 'Ochildi', 'Yopildi', 'Lot', 'Kirish', 'SL', 'TP',
-               'Risk, $', 'Natija, $', 'Natija, R', 'Sabab']];
+               "Risk, $unit", "Natija, $unit", 'Natija, R', 'Sabab']];
     foreach (rows($db, "SELECT data FROM trades WHERE journal = ? AND state = 'yopildi' ORDER BY closed, id",
         [(string) kv($db, 'journal', '')]) as $row) {
         $t = json_decode($row['data']);
@@ -171,7 +175,7 @@ function send_ini(PDO $db): void
     yol =
     ; Bo'sh qolsa, oltin belgisini (XAUUSD, XAUUSDm ...) robot o'zi topadi
     belgi =
-    ; Robot faqat demo hisobda ishlaydi. Haqiqiy pulli hisobga ruxsat berish: ha
+    ; Haqiqiy pulli hisobda ishlashga ruxsat berish uchun ha deb yozing va robotni qayta oching
     haqiqiy_hisob = yo'q
 
     INI;
@@ -206,6 +210,9 @@ function api_write(PDO $db, string $action, stdClass $in, string $token): void
                 throw new PanelError('shakl', 'Qiymat noto\'g\'ri', 400);
             }
             set_running($db, $in->on);
+            if ($in->on) {
+                kv_set($db, 'switched', false);
+            }
             break;
         case 'yop':
             $id = $in->savdo ?? null;

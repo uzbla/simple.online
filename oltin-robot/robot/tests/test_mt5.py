@@ -76,6 +76,17 @@ def test_ish_paytida_hisob_almashsa_toxtaydi():
         b.account()
 
 
+def test_hisob_valyutasi_va_lot_olchami_testga_ham_beriladi():
+    b, m = ulagich(connect=False)
+    m.account.currency, m.symbol.trade_tick_value = "UZS", 1200.0
+    b.connect()
+    assert b.symbol.unit == " UZS" and b.symbol.value == pytest.approx(1_200_000)
+    shart = b.terms(b.bars("M5", 50))
+    assert shart["symbol"] == "XAUUSDm" and shart["costs"] == b.costs(b.bars("M5", 50))
+    assert shart["lot"] == {"value": pytest.approx(1_200_000), "vol_min": 0.01, "vol_step": 0.01, "vol_max": 200.0}
+    assert ulagich()[0].symbol.unit == "$"
+
+
 def test_muammolar_royxati():
     b, m = ulagich()
     assert b.problems() == []

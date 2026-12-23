@@ -30,6 +30,7 @@ class Symbol:
     vol_step: float = 0.01
     vol_max: float = 100.0
     stops: float = 0.0  # SL, TP va kutuvchi order narxdan kamida shuncha uzoqda bo'lishi kerak
+    unit: str = "$"  # hisob valyutasi, matnlarda puldan keyin yoziladi
 
 
 @dataclass(frozen=True)

@@ -72,6 +72,7 @@ class SoxtaMT5:
         if not self.logged_in:
             self.error = (-6, "Terminal: Authorization failed")
             return None
+        self.error = (1, "Success")
         a = self.sim.account()
         self.account.balance, self.account.equity = a.balance, a.equity
         self.account.margin_free = a.equity

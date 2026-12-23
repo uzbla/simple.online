@@ -10,6 +10,8 @@ import pytest
 from muhit import Muhit
 from panel_server import KATALOG, PAROL, Brauzer, PanelServer, SoxtaRobot, savdo
 
+from oltin_robot import VERSION
+
 KERAK = shutil.which("php") and shutil.which("node") and subprocess.run(
     ["node", "-e", "require('playwright')"], capture_output=True).returncode == 0
 pytestmark = pytest.mark.skipif(not KERAK, reason="PHP, Node yoki Playwright o'rnatilmagan")
@@ -120,6 +122,19 @@ def soxta(server):
 
 
 ISHLAYAPTI = {"ts": int(time.time()), "state": "ishlayapti", "running": True}
+DEMO = ISHLAYAPTI | {"account": {"balance": 10_000.0, "equity": 10_000.0, "currency": "USD", "demo": True}}
+
+
+def sinov(key, verdict="otdi", **x):
+    olchov = {"trades": 120, "winrate": 45.0, "avg_r": 0.25, "profit_factor": 1.5, "total_r": 30.0, "drawdown_pct": 8.0}
+    return {"key": key, "verdict": verdict, "why": "" if verdict == "otdi" else f"{key} sababi", "from": 1_700_000_000,
+            "split": 1_707_000_000, "to": 1_710_000_000, "all": olchov, "first": olchov, "last": olchov,
+            "min_balance": 100, "risk_pct": 0.5, "result_pct": 8.0, "curve": [[1_700_000_000, 1], [1_710_000_000, 30]]} | x
+
+
+def birga(*keys, verdict="otdi", **settings):
+    """Yoqilganlarining birga sinovi va u qaysi sozlama bilan o'tkazilgani."""
+    return sinov("JAMI", verdict, settings={"strategies": list(keys), "risk_pct": 0.5} | settings)
 
 
 def boshqa_oynadan(server, amal, **x):
@@ -164,6 +179,39 @@ def test_robot_dasturi_paneldan_yuklab_olinadi(server, o):
     assert fayl == ["oltin-robot.zip", "zip"]
     o.bolim("Sozlama")
     assert o("return await page.getByRole('link', {name: 'Robot dasturini yuklab oling'}).count()") == 1
+
+
+@pytest.mark.parametrize("fayl, tanlov, xossa", [("assets/app.js", "script[src*=app]", "src"),
+                                                 ("assets/ui.js", "script[src*=ui]", "src"),
+                                                 ("assets/app.css", "link[rel=stylesheet]", "href"),
+                                                 ("oltin-robot.zip", "main li a[download*=zip]", "href")])
+def test_panel_yangilansa_brauzer_eski_faylni_ishlatmaydi(server, o, fayl, tanlov, xossa):
+    """Hosting bu fayllarni brauzerda uzoq saqlatishi mumkin, shuning uchun mazmuni o'zgarsa, manzili ham o'zgaradi."""
+    Brauzer(server).install()
+    (server.root / "oltin-robot.zip").write_bytes(b"zip")
+    o.kir(server.url)
+    manzil = lambda: o("return await page.locator(arg[0]).first().getAttribute(arg[1])", [tanlov, xossa])
+    eski = manzil()
+    o("await page.reload(); await page.waitForSelector('#app h1')")
+    assert manzil() == eski
+    with (server.root / fayl).open("ab") as f:
+        f.write(b"\n")
+    o("await page.reload(); await page.waitForSelector('#app h1')")
+    assert manzil() != eski
+
+
+@pytest.mark.parametrize("versiya, eskirgan", [("1.9.0", True), ("1.10.0", False), ("1.11.0", False)])
+def test_robot_panelga_nisbatan_eskirgan_bolsa_aytiladi(server, o, soxta, versiya, eskirgan):
+    """Haqiqiy pulni himoya qiladigan tuzatishlar robotda: panel yangilanib, robot eski qolib ketmasin."""
+    (server.root / "oltin-robot.zip").write_bytes(b"zip")
+    soxta.send(status=DEMO | {"version": versiya}, catalog=KATALOG)
+    o.kir(server.url)
+    assert o("return await page.evaluate(() => document.body.dataset.version)") == VERSION
+    o("await page.evaluate(() => { document.body.dataset.version = '1.10.0'; render(); })")
+    assert ("Robotni yangilang" in o.matn("main")) == eskirgan
+    if eskirgan:
+        assert "Kompyuterda 1.9.0 versiya turibdi, yangisi 1.10.0" in o.matn("#yangilash")
+        assert o("return await page.locator('#yangilash a').getAttribute('download')") == "oltin-robot.zip"
 
 
 def test_robot_ulanishi_bilan_yoriqnoma_oddiy_panelga_aylanadi(server, o, soxta):
@@ -395,7 +443,7 @@ def test_sinov_hisoboti_ikki_davrni_ajratib_korsatadi(server, o, soxta):
                "from": kun, "split": kun + 7 * 10**6, "to": kun + 10**7, "all": yaxshi, "first": yaxshi, "last": yomon,
                "min_balance": 25_000, "result_pct": 8.0, "curve": [[kun + k * 10**6, k] for k in range(1, 11)]}
     holat = {"ts": int(time.time()), "state": "toxtatilgan", "running": False,
-             "account": {"balance": 10_000, "equity": 10_000, "currency": "USD", "demo": True}}
+             "account": {"balance": 10_000, "equity": 10_000, "currency": "EUR", "demo": True}}
     soxta.send(status=holat, catalog=KATALOG)
     soxta.send(status=holat, reports=[hisobot | {"key": "1:H1"}, hisobot | {"key": "JAMI", "verdict": "otdi", "why": ""}])
     o.kir(server.url)
@@ -406,11 +454,88 @@ def test_sinov_hisoboti_ikki_davrni_ajratib_korsatadi(server, o, soxta):
     matn = o.matn("#s1")
     assert "O'tmadi: tekshiruv davrida o'rtacha natija -0.12R" in matn
     assert "Savdolar\t80\t40" in matn and "Foyda / zarar\t1.62\t0.84" in matn and "O'rtacha natija\t+0.31R\t-0.12R" in matn
-    assert "Kamida 25 000 $ balans kerak" in matn
+    assert "Kamida 25 000 EUR balans kerak" in matn
     o("await page.locator('#s1 .plot').focus(); await page.keyboard.press('ArrowLeft')")
     assert "Tekshiruv" in o.matn(".tip")  # oxirgi nuqta ikkinchi davrda
     o.bos("Sinovdan o'tgan", rol="radio")
     assert o("return await page.locator('#strategiyalar li').count()") == 0
+
+
+def test_faqat_sinovdan_otganlarini_yoqish(server, o, soxta):
+    soxta.send(status=DEMO, catalog=KATALOG)
+    soxta.send(status=DEMO, reports=[sinov("1:H1"), sinov("1:H4", "otmadi"), sinov("28:M15")])
+    boshqa_oynadan(server, "sozlama", values={"strategies": ["1:H4", "28:M15"]})
+    o.kir(server.url)
+    o.bolim("Strategiyalar")
+    assert "Sinalgan 3 tadan 2 tasi o'tdi, 1 tasi o'tmadi" in o.matn("#test")
+    o("await page.locator('#s28').getByRole('checkbox', {name: 'M15'}).uncheck()")  # saqlanmagan o'zgarish xalaqit bermaydi
+    o.bos("Faqat o'tganlarini yoqish", "#test")
+    o.kor("O'tgan 2 ta strategiya yoqiladi, qolganlari o'chiriladi", "dialog")
+    assert "settings" not in soxta.send(status=DEMO, settings_version=soxta.send(status=DEMO)["settings"]["version"])
+    o.bos("Yoqish", "dialog")
+    o.kor("Robotga yuborildi", ".toast")
+    r = soxta.send(status=DEMO)
+    assert r["settings"]["values"]["strategies"] == ["1:H1", "28:M15"]
+    assert [(c["name"], c["args"]) for c in r["commands"]] == [("test", {"kalitlar": ["JAMI"]})]
+    assert "saqlanmagan" not in o.matn()
+    assert o("return await page.getByRole('button', {name: \"Faqat o'tganlarini yoqish\"}).count()") == 0
+
+
+def test_birortasi_otmasa_yoqish_taklif_qilinmaydi(server, o, soxta):
+    soxta.send(status=DEMO, catalog=KATALOG)
+    soxta.send(status=DEMO, reports=[sinov("1:H1", "otmadi"), sinov("1:H4", "otmadi"), sinov("28:M15", "kam")])
+    boshqa_oynadan(server, "sozlama", values={"strategies": ["1:H1"]})
+    o.kir(server.url)
+    o.bolim("Strategiyalar")
+    assert "Sinalgan 3 tadan o'tgani yo'q: 2 tasi o'tmadi, 1 tasida savdo kam" in o.matn("#test")
+    assert o("return await page.getByRole('button', {name: \"Faqat o'tganlarini yoqish\"}).count()") == 0
+
+
+@pytest.mark.parametrize("otgan, izoh", [(4, "Tasodifiy narxlarda ham 4 tagachasi o'tishi mumkin"),
+                                         (5, "Bir qismi tasodifan o'tgan bo'lishi mumkin")])
+def test_kop_variantdan_bir_nechtasi_tasodifan_otishi_aytiladi(server, o, soxta, otgan, izoh):
+    """Omad bilan o'tgan strategiyani odam foyda dalili deb o'ylamasin."""
+    katalog = KATALOG | {"strategies": [KATALOG["strategies"][0] | {"sid": k, "tfs": ["H1"]} for k in range(1, 31)],
+                         "keys": [f"{k}:H1" for k in range(1, 31)]}
+    yoqilgan = katalog["keys"][:otgan]
+    soxta.send(status=DEMO, catalog=katalog)
+    soxta.send(status=DEMO, reports=[*(sinov(k, "otdi" if k in yoqilgan else "otmadi") for k in katalog["keys"]),
+                                     birga(*yoqilgan)])
+    boshqa_oynadan(server, "sozlama", values={"strategies": yoqilgan})
+    o.kir(server.url)
+    assert yol(o)[0][0] == "✓" and ("tasodif" in o.matn("#otish").lower()) == (otgan == 4)
+    o.bolim("Strategiyalar")
+    assert izoh in o.matn("#test")
+
+
+def test_boshqa_hisobda_otgan_sinov_bu_hisobga_otmaydi(server, o, soxta):
+    soxta.send(status=DEMO, catalog=KATALOG)
+    soxta.send(status=DEMO, reports=[sinov("1:H1"), sinov("28:M15")])
+    o.kir(server.url)
+    o.bolim("Strategiyalar")
+    o.kor("Faqat o'tganlarini yoqish", "#test")
+    soxta.journal = "b" * 16
+    soxta.send(status=DEMO)
+    o.yangila()
+    assert "Natijalar boshqa hisobda olingan" in o.matn("#test") and "Faqat o'tganlarini yoqish" not in o.matn("#test")
+
+
+@pytest.mark.parametrize("ozgargani", [{"strategies": ["1:H1"]}, {"risk_pct": 2.0}, {"news_filter": False}])
+def test_sozlama_ozgarsa_birga_sinov_eskiradi(server, o, soxta, ozgargani):
+    """Risk 4 barobar oshsa, pasayish ham shuncha oshadi: eski sinov endi hech narsani isbotlamaydi."""
+    soxta.send(status=DEMO, catalog=KATALOG)
+    soxta.send(status=DEMO, reports=[sinov("1:H1"), sinov("28:M15"), birga("28:M15", "1:H1")])
+    boshqa_oynadan(server, "sozlama", values={"strategies": ["1:H1", "28:M15"]})
+    o.kir(server.url)
+    assert yol(o)[0][0] == "✓"
+    o.bolim("Strategiyalar")
+    assert "O'tdi" in o.matn("#test") and "eskirgan" not in o.matn("#test")
+    boshqa_oynadan(server, "sozlama", values=ozgargani)
+    o.yangila()
+    eskirdi = "news_filter" not in ozgargani  # tarixdagi sinovda yangilik filtri yo'q
+    assert ("Bu natija eskirgan" in o.matn("#test")) == eskirdi
+    o.bolim("Holat")
+    assert yol(o)[0][0] == ("1" if eskirdi else "✓") and ("Yoqilganlarini sinash" in o.matn("#otish")) == eskirdi
 
 
 def test_yoqilganlarini_birga_sinash_va_toxtatish(server, o, soxta):
@@ -588,6 +713,115 @@ def test_limit_va_muammo_sababi_katta_yoziladi(server, o, soxta):
     o.yangila()
     assert o.matn("h1") == "Savdo qila olmayapti"
     o.kor("AutoTrading o'chiq")
+
+
+# --- haqiqiy hisob -------------------------------------------------------------------------------
+
+
+def yol(o):
+    """Haqiqiy hisobga o'tish yo'li: har qadamning belgisi va matni."""
+    return [x.replace("\u00a0", " ").replace("\u2212", "-").split("\n") for x in
+            o("return await page.locator('#otish li').evaluateAll(x => x.map(e => e.innerText))")]
+
+
+def test_haqiqiy_hisobga_otish_yoli_sinovdan_boshlanadi(server, o, soxta):
+    soxta.send(status=DEMO, catalog=KATALOG)
+    boshqa_oynadan(server, "sozlama", values={"strategies": ["1:H1", "1:H4"]})
+    o.kir(server.url)
+    assert [q[0] for q in yol(o)] == ["1", "2", "3"]
+    o.bos("Hammasini sinash", "#otish")
+    o.kor("Robotga yuborildi", ".toast")
+    (c,) = buyruqlar(soxta)
+    assert c == ("test", {"kalitlar": ["1:H1", "1:H4", "28:M15", "JAMI"]})
+    soxta.send(status=DEMO | {"test": {"state": "hisoblanmoqda", "done": 1, "total": 4, "bars": 9, "text": ""}})
+    o.yangila()
+    assert "Hisoblanyapti: 1 / 4" in o.matn("#otish") and "Hammasini sinash" not in o.matn("#otish")
+    soxta.send(status=DEMO, reports=[sinov("1:H1", "otmadi"), sinov("1:H4", "kam")])
+    o.yangila()
+    assert "Sinalganlaridan o'tgani yo'q" in o.matn("#otish") and "Hammasini sinash" in o.matn("#otish")
+    soxta.send(status=DEMO, reports=[sinov("28:M15", "otmadi")])
+    o.yangila()
+    assert "Birorta strategiya ham o'tmadi" in o.matn("#otish") and "Hammasini sinash" not in o.matn("#otish")
+    soxta.send(status=DEMO, reports=[sinov("1:H1", min_balance=400), sinov("28:M15", min_balance=900, risk_pct=1.0)])
+    o.yangila()
+    assert "Yoqilgan 2 tadan 1 tasi sinovdan o'tmagan, hammasi bo'lib 2 tasi o'tgan" in o.matn("#otish")
+    o.bos("Faqat o'tganlarini yoqish", "#otish")
+    o.bos("Yoqish", "dialog")
+    o.kor("Endi ularni birga sinang", "#otish")
+    o.kor("Yoqilganlarini sinash", "#otish")
+    soxta.send(status=DEMO, reports=[birga("1:H1", "28:M15", verdict="otmadi")])
+    o.yangila()
+    assert "birga esa yo'q: JAMI sababi" in o.matn("#otish") and yol(o)[0][0] == "1"
+    assert "balans kerak" not in o.matn("#otish")
+    soxta.send(status=DEMO, reports=[birga("1:H1", "28:M15")])
+    o.yangila()
+    assert yol(o)[0][0] == "✓" and "Yoqilgan 2 tasi alohida ham, birga ham o'tgan" in o.matn("#otish")
+    assert [q[0] for q in yol(o)] == ["✓", "2", "3"]
+    # 28:M15 1% riskda 900$ so'ragan edi, hozirgi 0.5% riskda bir xil lot uchun ikki barobar ko'p balans kerak
+    assert "kamida 1 800 $ balans kerak" in o.matn("#otish")
+
+
+@pytest.mark.parametrize("kun, soni, r, belgi, matn", [
+    (12, 35, 0.2, "2", "12 kunda 35 ta savdo, o'rtacha +0.20R (sinovda +0.25R edi). Kamida 30 kun va 30 ta savdo"),
+    (45, 10, 0.2, "2", "45 kunda 10 ta savdo, o'rtacha +0.20R (sinovda +0.25R edi). Kamida 30 kun va 30 ta savdo"),
+    (45, 35, -0.1, "2", "45 kunda 35 ta savdo, o'rtacha -0.10R (sinovda +0.25R edi). Natija zararda"),
+    (45, 35, 0.1, "2", "45 kunda 35 ta savdo, o'rtacha +0.10R (sinovda +0.25R edi). Sinovdagidan ancha past"),
+    (45, 35, 0.2, "✓", "45 kunda 35 ta savdo, o'rtacha +0.20R (sinovda +0.25R edi)."),
+])
+def test_demo_natijasi_yetarlimi(server, o, soxta, kun, soni, r, belgi, matn):
+    boshi = int(time.time()) - kun * 86400 - 60
+    savdolar = [savdo(k, "yopildi", closed=boshi + k * 60, result_r=r, result_usd=r * 50) for k in range(soni)]
+    begona = savdo(500, "yopildi", sid=28, tf="M15", closed=boshi - 90 * 86400, result_r=-50.0)  # o'chirilgan strategiyaniki
+    soxta.send(status=DEMO, catalog=KATALOG)
+    soxta.send(status=DEMO, trades=[[k + 1, t] for k, t in enumerate([*savdolar, begona])],
+               reports=[sinov("1:H1"), birga("1:H1")])
+    boshqa_oynadan(server, "sozlama", values={"strategies": ["1:H1"]})
+    o.kir(server.url)
+    qadam = yol(o)
+    assert [q[0] for q in qadam] == ["✓", belgi, "3"] and matn in o.matn("#otish")
+    assert o("return await page.locator('#otish [aria-current=step]').innerText()").startswith("2" if belgi == "2" else "3")
+
+
+def test_demoda_foyda_bolsa_ham_sinovsiz_yol_ochilmaydi(server, o, soxta):
+    boshi = int(time.time()) - 45 * 86400 - 60
+    soxta.send(status=DEMO, catalog=KATALOG)
+    soxta.send(status=DEMO, trades=[[k, savdo(k, "yopildi", closed=boshi + k, result_r=0.5)] for k in range(1, 36)])
+    boshqa_oynadan(server, "sozlama", values={"strategies": ["1:H1"]})
+    o.kir(server.url)
+    assert [q[0] for q in yol(o)] == ["1", "2", "3"] and "45 kunda 35 ta savdo, o'rtacha +0.50R." in o.matn("#otish")
+
+
+def test_haqiqiy_hisobda_sinalmagan_strategiya_aytiladi(server, o, soxta):
+    haqiqiy = DEMO | {"running": False, "state": "toxtatilgan", "account": DEMO["account"] | {"demo": False}}
+    soxta.send(status=haqiqiy, catalog=KATALOG)
+    soxta.send(status=haqiqiy, reports=[sinov("1:H1"), sinov("1:H4", "otmadi")])
+    boshqa_oynadan(server, "sozlama", values={"strategies": ["1:H1", "1:H4", "28:M15"]})
+    o.kir(server.url)
+    assert o("return await page.locator('#otish').count()") == 0
+    o.bos("Ishga tushirish")
+    o.kor("Yoqilgan 3 ta strategiyadan 2 tasi shu hisobda sinovdan o'tmagan", "dialog")
+    o.bos("Bekor qilish", "dialog")
+    boshqa_oynadan(server, "sozlama", values={"strategies": ["1:H1"]})
+    o.yangila()
+    o.bos("Ishga tushirish")
+    o.kor("haqiqiy pul bilan savdo qiladi", "dialog")
+    assert "sinovdan" not in o.matn("dialog")
+
+
+def test_hisob_almashib_savdo_toxtagani_aytiladi(server, o, soxta):
+    toxtagan = DEMO | {"running": False, "state": "toxtatilgan"}
+    soxta.send(status=toxtagan, catalog=KATALOG)
+    o.kir(server.url)
+    assert "boshqa hisob" not in o.matn("header")
+    soxta.journal = "b" * 16
+    soxta.send(status=toxtagan)
+    o.yangila()
+    o.kor("Panelga boshqa hisob yoki boshqa kompyuterdagi robot ulandi, shuning uchun savdo to'xtatildi", "header")
+    o.bos("Ishga tushirish")
+    o.kor("Robotga yuborildi")
+    soxta.send(status=toxtagan)
+    o.yangila()
+    assert "boshqa hisob" not in o.matn("header")
 
 
 def test_haqiqiy_pulli_hisob_ogohlantiriladi(server, o, soxta):

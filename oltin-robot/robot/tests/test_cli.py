@@ -1,5 +1,6 @@
 """Buyruqlar: foydalanuvchi .bat fayllar orqali ishga tushiradigan narsaning o'zi."""
 import json
+import os
 import re
 import shutil
 import sys
@@ -15,6 +16,7 @@ from oltin_robot.bars import Market, resample
 from oltin_robot.brokers.mt5 import SetupError
 from oltin_robot.config import Config
 from oltin_robot.engine import Engine
+from oltin_robot.link import Link, LinkError
 from yasash import m5_bars, utc
 
 pytestmark = pytest.mark.skipif(shutil.which("php") is None, reason="PHP o'rnatilmagan")
@@ -143,6 +145,57 @@ def test_robot_ochiq_emasligida_toxtatilgan_bolsa_yoqilganda_savdo_ochmaydi(k, m
     assert yurgan[0] is False
 
 
+def test_haqiqiy_hisobga_otilganda_savdo_ozi_boshlanib_ketmaydi(k, monkeypatch):
+    k.egasi.do("yurish", on=True)
+    k.ishlat(lambda: (k.egasi.holat()["status"] or {}).get("state") == "ishlayapti")
+    ini = k.papka / "sozlama.ini"
+    matn = ini.read_text(encoding="utf-8")
+    assert "haqiqiy_hisob = yo'q" in matn
+    ini.write_text(matn.replace("haqiqiy_hisob = yo'q", "haqiqiy_hisob = ha"), encoding="utf-8")
+    k.mt5.account.login, k.mt5.account.trade_mode = 7654321, 2
+    yurgan, asl = [], Engine.step
+    monkeypatch.setattr(Engine, "step", lambda self: yurgan.append(self.running) or asl(self))
+    haqiqiymi = lambda: ((k.egasi.holat()["status"] or {}).get("account") or {}).get("demo") is False
+    k.ishlat(lambda: haqiqiymi() and len(yurgan) > 5)
+    assert set(yurgan) == {False} and k.egasi.holat()["status"]["state"] == "toxtatilgan"
+    assert sorted(p.name for p in k.papka.glob("*.db")) == ["robot-1234567.db", "robot-7654321.db"]
+    k.egasi.do("yurish", on=True)  # egasi ogohlantirishni o'qib, o'zi yoqadi
+    k.ishlat(lambda: yurgan[-1] and k.egasi.holat()["status"]["state"] == "ishlayapti")
+    yurgan.clear()
+    k.ishlat(lambda: len(yurgan) > 2)  # shu hisobda robot qayta yonsa, davom etadi
+    assert set(yurgan) == {True}
+
+
+def test_hisobga_qaytilganda_panel_javob_bermasa_ham_savdo_boshlanmaydi(k, monkeypatch):
+    """Haqiqiy hisobda yurgan robot demoga o'tib qaytdi, hosting esa shu payt ishlamayapti."""
+    ini = k.papka / "sozlama.ini"
+    ini.write_text(ini.read_text(encoding="utf-8").replace("haqiqiy_hisob = yo'q", "haqiqiy_hisob = ha"), encoding="utf-8")
+    yurgan, asl, aloqa = [], Engine.step, Link.exchange
+    monkeypatch.setattr(Engine, "step", lambda self: yurgan.append(self.running) or asl(self))
+    demo, haqiqiy = (1234567, 0), (7654321, 2)
+
+    def seans(hisob, panel=True):
+        k.mt5.account.login, k.mt5.account.trade_mode = hisob
+        monkeypatch.setattr(Link, "exchange", aloqa if panel else uzilgan)
+        yurgan.clear()
+        k.ishlat(lambda: len(yurgan) > 5)
+        return set(yurgan)
+
+    def uzilgan(self, data):
+        raise LinkError("hosting javob bermayapti")
+
+    seans(haqiqiy)
+    k.egasi.do("yurish", on=True)
+    assert True in seans(haqiqiy) and seans(haqiqiy, panel=False) == {True}  # o'sha hisobda hosting uzilsa ham davom etadi
+    assert seans(demo) == {False}
+    assert seans(haqiqiy, panel=False) == {False}
+    assert seans(haqiqiy) == {False}
+    k.egasi.do("yurish", on=True)
+    assert True in seans(haqiqiy) and seans(haqiqiy) == {True}
+    seans(demo, panel=False)  # panel demoga o'tilganini ko'rmay qoldi va hisobni «yurgan» deb turibdi
+    assert True in seans(haqiqiy) and k.egasi.holat()["status"]["running"] is True  # robot va panel bir xil holatda
+
+
 def test_panel_doim_toliq_holat_oladi(k):
     korilgan, asl = [], cli.PanelSync.exchange_once
     try:
@@ -184,6 +237,24 @@ def test_keyingi_safar_mt5_ochilmasa_panel_sababini_korsatadi(k):
     k.mt5.logged_in = False
     assert k.ishlat(lambda: k.egasi.holat()["status"]["state"] == "xato") == 0
     assert "hisobga kirilmagan" in k.egasi.holat()["status"]["reasons"][0]
+
+
+@pytest.mark.parametrize("eski_versiya", [False, True])
+def test_mt5_ochilmasa_xabar_oxirgi_hisob_nomidan_boradi(k, eski_versiya):
+    """Boshqa hisobning bazasidan yuborilsa, panel hisob almashdi deb o'ylab, savdoni to'xtatib qo'yadi."""
+    k.ishlat(lambda: k.egasi.holat()["status"])
+    k.mt5.account.login = 7654321
+    k.ishlat(lambda: k.egasi.holat()["switched"])
+    k.egasi.do("yurish", on=True)
+    if eski_versiya:  # 1.0.0 oxirgi hisobni yozib qo'ymas edi
+        (k.papka / "oxirgi-hisob.txt").unlink()
+    else:
+        os.utime(k.papka / "robot-1234567.db")  # masalan zaxira nusxa dasturi eski bazaga tegib o'tdi
+    k.mt5.logged_in = False
+    k.ishlat(lambda: k.egasi.holat()["status"]["state"] == "xato")
+    k.mt5.logged_in = True
+    k.ishlat(lambda: k.egasi.holat()["status"]["state"] == "ishlayapti")
+    assert k.egasi.holat()["switched"] is False
 
 
 def test_dam_olish_kuni_yoqilsa_server_vaqti_oxirgisidan_olinadi(k):

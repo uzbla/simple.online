@@ -121,7 +121,7 @@ def trial_trade(broker: MT5Broker, log: Checklist, sleep=time.sleep) -> None:
     for _ in range(20):
         done = broker.closed(ticket)
         if done:
-            log.ok(f"Savdo yopildi, natija {done.profit:+.2f}$ (bu spred va siljish narxi)")
+            log.ok(f"Savdo yopildi, natija {done.profit:+.2f}{broker.symbol.unit} (bu spred va siljish narxi)")
             return
         sleep(0.5)
     log.warn("Savdo yopildi, lekin natijasi MT5 tarixida hali ko'rinmadi")

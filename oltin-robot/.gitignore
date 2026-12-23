@@ -2,6 +2,7 @@
 sozlama.ini
 *.db
 *.db-*
+oxirgi-hisob.txt
 *.sqlite*
 *.log
 *.log.*

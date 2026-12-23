@@ -120,6 +120,12 @@ def _sim_bars(market: Market, keys, min_spread: float) -> Bars:
                 spread=np.maximum(join("spread"), min_spread))
 
 
+def _symbol(meta: dict) -> Symbol:
+    """Lot o'lchamlari tarix olingan hisobniki: boshqa valyutadagi hisobda 1 lot boshqa pul turadi."""
+    given = meta.get("lot", {})
+    return Symbol(**{k: float(given[k]) for k in ("value", "vol_min", "vol_step", "vol_max") if k in given})
+
+
 def _wake_up(bars: Bars, sets: dict) -> np.ndarray:
     """Ochiq savdo yo'q paytda qaralishi kerak bo'lgan shamlar: signal va undan keyingi bir necha sham."""
     marks = []
@@ -132,14 +138,15 @@ def _wake_up(bars: Bars, sets: dict) -> np.ndarray:
 
 
 def run(market: Market, keys, settings: Settings, *, costs: Costs = Costs(), balance: float = 10_000.0,
-        real_lots: bool = False, skip_idle: bool = True) -> Run:
+        symbol: Symbol = Symbol(), real_lots: bool = False, skip_idle: bool = True) -> Run:
     keys = tuple(keys)
     bars = _sim_bars(market, keys, costs.min_spread)
     sets = {}
     for key in keys:
         sid, tf = key.split(":")
         sets[key] = build(market, int(sid), tf, settings.regime_filter)
-    symbol = Symbol() if real_lots else Symbol(vol_min=1e-6, vol_step=1e-6, vol_max=1e9)
+    if not real_lots:
+        symbol = replace(symbol, vol_min=1e-6, vol_step=1e-6, vol_max=1e9)
     sim = SimBroker(bars, balance, commission=costs.commission, swap_long=costs.swap_long, swap_short=costs.swap_short,
                     slippage=costs.slippage, symbol=symbol)
     store = MemoryStore()
@@ -181,7 +188,7 @@ def _curve(trades: list[dict], points: int = 200) -> list[list]:
     return [[int(rows[k]["closed"]), round(float(total[k]), 2)] for k in pick]
 
 
-def _describe(key: str, r: Run, balance: float, risk_pct: float) -> dict:
+def _describe(key: str, r: Run, balance: float, risk_pct: float, symbol: Symbol) -> dict:
     split = int(r.start + SPLIT * (r.end - r.start))
     first = [t for t in r.trades if t["opened"] < split]
     last = [t for t in r.trades if t["opened"] >= split]
@@ -190,20 +197,22 @@ def _describe(key: str, r: Run, balance: float, risk_pct: float) -> dict:
     need = 0
     if r.trades:  # savdolarning 90 foizini ochish uchun yetadigan balans
         dist = np.quantile([abs(t["entry"] - t["sl0"]) for t in r.trades], 0.9)
-        need = int(np.ceil(min_balance(float(dist), risk_pct)))
+        need = int(np.ceil(min_balance(float(dist), risk_pct, symbol.value, symbol.vol_min)))
     return {"key": key, "verdict": verdict, "why": why, "from": r.start, "split": split, "to": r.end,
             "all": asdict(summarize(r.trades, max_drawdown(r.equity))), "first": asdict(parts[0]), "last": asdict(parts[1]),
-            "min_balance": need, "curve": _curve(r.trades),
+            "min_balance": need, "risk_pct": risk_pct, "curve": _curve(r.trades),
             "result_pct": round(sum(t["result_usd"] for t in r.trades) / balance * 100, 1)}
 
 
-def report(market: Market, key: str, settings: Settings, *, costs: Costs = Costs(), balance: float = 10_000.0) -> dict:
+def report(market: Market, key: str, settings: Settings, *, costs: Costs = Costs(), balance: float = 10_000.0,
+           symbol: Symbol = Symbol()) -> dict:
     """Bitta strategiya yoki JAMI: yoqilganlarning hammasi birga, haqiqiy lot va limitlar bilan."""
     if key == COMBINED:
-        r = run(market, settings.strategies, settings, costs=costs, balance=balance, real_lots=True)
-    else:
-        r = run(market, [key], _alone(settings), costs=costs, balance=balance)
-    return _describe(key, r, balance, settings.risk_pct)
+        r = run(market, settings.strategies, settings, costs=costs, balance=balance, symbol=symbol, real_lots=True)
+        tested = {k: v for k, v in settings.dump().items() if not k.startswith("news")}  # sinovda yangilik filtri yo'q
+        return _describe(key, r, balance, settings.risk_pct, symbol) | {"settings": tested}
+    r = run(market, [key], _alone(settings), costs=costs, balance=balance, symbol=symbol)
+    return _describe(key, r, balance, settings.risk_pct, symbol)
 
 
 # --- hammasini parallel sinash ---------------------------------------------------------
@@ -233,7 +242,7 @@ def _step_aside() -> None:
 
 def _work(key: str, settings: Settings, balance: float) -> tuple[str, dict]:
     market, meta = _loaded
-    return key, report(market, key, settings, costs=Costs.from_meta(meta), balance=balance)
+    return key, report(market, key, settings, costs=Costs.from_meta(meta), balance=balance, symbol=_symbol(meta))
 
 
 def run_many(path, keys, settings: Settings, *, balance: float = 10_000.0, workers: int | None = None):
