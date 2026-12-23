@@ -70,7 +70,8 @@ ko'ra bu yo'l tanlanmadi:
 
 - 124 variantni birdan sinashda omad bilan o'tganlari ham chiqadi. Qonuniyatsiz 12 ta
   sun'iy bozorda o'rtacha 1 tasi, ko'pi bilan 4 tasi o'tdi. Shart qattiqlashtirilmadi
-  (haqiqiy ustunlikni ham rad etardi), buning o'rniga demo bosqichi talab qilinadi.
+  (haqiqiy ustunlikni ham rad etardi), buning o'rniga panel avval demoda kuzatishni
+  maslahat beradi. Bu bosqich majburiy emas, robot uni bloklamaydi.
 
 **Haqiqiy hisobga o'tish**
 - Panel yo'lni uch qadamda ko'rsatadi: haqiqiy tarixda sinash, demoda kuzatish (30 kun,
