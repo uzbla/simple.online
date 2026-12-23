@@ -19,6 +19,7 @@ BREAK_START, BREAK_END = 17 * 60, 18 * 60  # kunlik tanaffus, Nyu-York vaqti
 BREAK_MARGIN = 30  # tanaffus atrofida spred kengayadi
 FRIDAY_LAST_ENTRY = 13 * 60
 DAY_CLOSE = 16 * 60 + 30
+SESSION = (8 * 60, 17 * 60)  # London va Nyu-York ish vaqti, o'z soati bilan
 
 
 @lru_cache(maxsize=None)
@@ -127,11 +128,35 @@ def low_liquidity(t: int) -> bool:
     return (d.month == 12 and d.day >= 24) or (d.month == 1 and d.day <= 2)
 
 
+def day_plan(t: int) -> dict:
+    """Panel uchun savdo kuni: chegaralari, sessiyalar va yangi savdo ochilmaydigan oraliqlar.
+
+    Bozor yopiq bo'lsa, keyingi savdo kuni olinadi.
+    """
+    local = int(t + offsets(t, NEW_YORK))
+    day = local // DAY + (local % DAY // 60 >= BREAK_START)
+    while (day + 3) % 7 >= 5:
+        day += 1
+    at = lambda d, tz, minute: int(_at_local(d * DAY, tz, minute))
+    ny = lambda d, minute: at(d, NEW_YORK, minute)
+    start, end, london = ny(day - 1, BREAK_END), ny(day, BREAK_START), at(day, LONDON, SESSION[0])
+    friday = (day + 3) % 7 == 4
+    return {
+        "from": start, "to": end,
+        "sessions": [{"name": "Osiyo", "from": start, "to": london},
+                     {"name": "London", "from": london, "to": at(day, LONDON, SESSION[1])},
+                     {"name": "Nyu-York", "from": ny(day, SESSION[0]), "to": ny(day, SESSION[1])}],
+        "quiet": [{"from": start, "to": start + BREAK_MARGIN * 60, "why": "Tanaffusdan keyin spred keng"},
+                  {"from": ny(day, FRIDAY_LAST_ENTRY if friday else BREAK_START - BREAK_MARGIN), "to": end,
+                   "why": "Hafta oxiri oldidan" if friday else "Tanaffus oldidan spred keng"}],
+    }
+
+
 def session_name(t: int) -> str:
     if not market_open(t):
         return "Bozor yopiq"
-    london = 480 <= local_minute(t, LONDON) < 1020
-    new_york = 480 <= local_minute(t, NEW_YORK) < 1020
+    london = SESSION[0] <= local_minute(t, LONDON) < SESSION[1]
+    new_york = SESSION[0] <= local_minute(t, NEW_YORK) < SESSION[1]
     if london and new_york:
         return "London + Nyu-York"
     if london:

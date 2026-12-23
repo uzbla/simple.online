@@ -126,7 +126,8 @@ def test_robot_ishga_tushadi_va_paneldan_boshqariladi(k):
     tayyor = lambda s: s and s["state"] == "ishlayapti" and s["news"]["ready"]
     assert k.ishlat(lambda: tayyor(k.egasi.holat()["status"])) == 0
     h = k.egasi.holat()
-    assert h["status"]["news"] == {"ready": True, "next": [{"title": "CPI m/m", "ts": utc(2026, 1, 14, 13, 30)}]}
+    assert h["status"]["news"] == {"ready": True, "events": [{"title": "CPI m/m", "ts": utc(2026, 1, 14, 13, 30)}]}
+    assert h["status"]["day"]["to"] == utc(2026, 1, 14, 22)
     assert "Robot paneldan ishga tushirildi" in k.matn and "to'xtatildi" in k.qatorlar[-1]
     assert [p.name for p in k.papka.glob("*.db")] == ["robot-1234567.db"]
 

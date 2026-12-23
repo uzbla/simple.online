@@ -16,7 +16,7 @@ from .brokers.mt5 import NO_PRICE, SetupError
 from .catalog import ALL_KEYS
 from .engine import Engine
 from .live import LiveSignals
-from .sessions import market_open, session_name
+from .sessions import day_plan, market_open, session_name
 from .settings import FIELDS, Settings
 
 CHECK_EVERY = 5  # MT5 holati tekshiriladigan oraliq, soniya
@@ -225,6 +225,7 @@ class Runner:
 
     def _describe(self, trouble: list[str]) -> dict:
         e, now = self.engine, self.broker.now()
+        day = day_plan(now)
         block = None if trouble else e.block
         if trouble:
             state = "xato"
@@ -241,10 +242,10 @@ class Runner:
         return {
             "ts": now, "version": VERSION, "state": state, "reasons": [r for r in reasons if r], "running": e.running,
             **self._seen,
-            "session": session_name(now), "market_open": bool(market_open(now)),
+            "session": session_name(now), "market_open": bool(market_open(now)), "day": day,
             "risk": e.book.status(e.settings) | {"risk_pct": e.book.risk_pct(e.settings, now)},
             "settings": {"version": self.sync.settings_version, "values": e.settings.dump(), "notes": self._notes},
-            "news": self.news and {"ready": self.news.ready(now), "next": self.news.upcoming(now)[:5]},
+            "news": self.news and {"ready": self.news.ready(now), "events": self.news.listing(day)[:12]},
             "open": [{"id": t.id, "profit": round(sum(x.profit for x in t.legs), 2)} for t in e.trades if t.state == "ochiq"],
             "test": self.tester.progress,
         }

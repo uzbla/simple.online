@@ -94,6 +94,7 @@ def test_trailing_faqat_foyda_tomonga():
     (t,) = journal(e)
     assert t["sl"] == 3608 and t["legs"][0]["price"] == pytest.approx(3608)
     assert t["result_r"] > 0.7
+    assert "TP yo'q, risk" in log_text(e)
 
 
 def test_trailing_narxdan_otib_ketsa_darhol_yopiladi():

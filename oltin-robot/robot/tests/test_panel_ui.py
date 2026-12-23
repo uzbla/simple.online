@@ -1,0 +1,539 @@
+"""Panel haqiqiy brauzerda: odam nima bossa va ko'rsa, shular tekshiriladi."""
+import json
+import select
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+import pytest
+from muhit import Muhit
+from panel_server import KATALOG, PAROL, Brauzer, PanelServer, SoxtaRobot, savdo
+
+KERAK = shutil.which("php") and shutil.which("node") and subprocess.run(
+    ["node", "-e", "require('playwright')"], capture_output=True).returncode == 0
+pytestmark = pytest.mark.skipif(not KERAK, reason="PHP, Node yoki Playwright o'rnatilmagan")
+
+KOMPYUTER = {"viewport": {"width": 1280, "height": 900}, "timezoneId": "Asia/Tashkent", "acceptDownloads": True}
+TELEFON = KOMPYUTER | {"viewport": {"width": 360, "height": 740}, "hasTouch": True, "isMobile": True}
+BOLIMLAR = ("Holat", "Savdolar", "Strategiyalar", "Xabarlar", "Sozlama")
+
+
+class Oyna:
+    """Brauzer oynasi. Sahifada kutilmagan xato chiqsa, test shu joyda yiqiladi."""
+
+    def __init__(self):
+        self.node = subprocess.Popen(["node", str(Path(__file__).with_name("brauzer.js"))], text=True,
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.kutilgan_xatolar = ()
+
+    def yubor(self, **x):
+        self.node.stdin.write(json.dumps(x) + "\n")
+        self.node.stdin.flush()
+        if not select.select([self.node.stdout], [], [], 30)[0]:
+            self.node.kill()
+            raise AssertionError("brauzer 30 soniyada javob bermadi")
+        javob = json.loads(self.node.stdout.readline())
+        qolgan = [p for p in javob["problems"] if not any(k in p for k in self.kutilgan_xatolar)]
+        assert "error" not in javob, javob["error"]
+        assert qolgan == []
+        return javob.get("value")
+
+    def yangi(self, **options):
+        self.kutilgan_xatolar = ()
+        self.yubor(options=options)
+
+    def __call__(self, code, arg=None):
+        return self.yubor(code=code, arg=arg)
+
+    def och(self, url):
+        self("await page.goto(arg)", url + "/")
+
+    def kir(self, url, parol=PAROL):
+        self.och(url)
+        self("await page.fill('[name=parol]', arg); await page.click('button'); await page.waitForSelector('#app h1')", parol)
+
+    def bos(self, nomi, ichida="body", rol="button"):
+        self("await page.locator(arg[0]).getByRole(arg[1], {name: arg[2], exact: true}).first().click()", [ichida, rol, nomi])
+
+    def bolim(self, nomi):
+        self("""await page.getByRole('navigation').getByRole('link', {name: arg, exact: true}).click();
+                await page.locator(`main[data-key=${arg.toLowerCase()}]`).waitFor()""", nomi)
+
+    def yangila(self):
+        """Navbatdagi so'rovni kutmasdan, panelni hozir yangilaydi."""
+        self("await page.evaluate(() => refresh())")
+
+    def _matn(self, joy):
+        return self("return await page.locator(arg).first().innerText()", joy)
+
+    def kor(self, matn, ichida="body"):
+        """Matn sahifada ko'rinishini kutadi."""
+        self("await page.locator(arg[0]).getByText(arg[1]).filter({visible: true}).first().waitFor()", [ichida, matn])
+
+    def matn(self, ichida="body"):
+        return self._matn(ichida).replace("\u00a0", " ").replace("\u2212", "-")
+
+
+@pytest.fixture(scope="session")
+def brauzer():
+    o = Oyna()
+    yield o
+    o.node.stdin.close()
+    o.node.wait(10)
+
+
+@pytest.fixture
+def o(brauzer):
+    brauzer.yangi(**KOMPYUTER)
+    return brauzer
+
+
+@pytest.fixture
+def server(tmp_path):
+    s = PanelServer(tmp_path)
+    yield s
+    errors = s.php_errors()
+    s.stop()
+    assert errors == ""
+
+
+@pytest.fixture
+def m(tmp_path, o):
+    """Robot ulangan, odam panelga kirgan."""
+    x = Muhit(tmp_path)
+    x.qadam(0)
+    o.kir(x.server.url)
+    yield x
+    errors = x.server.php_errors()
+    x.server.stop()
+    assert errors == ""
+
+
+@pytest.fixture
+def soxta(server):
+    """Panelga istalgan narsani yubora oladigan robot."""
+    egasi = Brauzer(server)
+    egasi.install()
+    kalit = egasi.get("api.php?q=sozlama_ini").text.split("kalit = ")[1][:64]
+    return SoxtaRobot(server, kalit)
+
+
+# --- birinchi ochilish -----------------------------------------------------------------
+
+
+def test_parol_qoyiladi_va_robotni_ulash_yoriqnomasi_chiqadi(server, o):
+    o.och(server.url)
+    assert "Panelga parol qo'ying" in o.matn()
+    o.kutilgan_xatolar = ("400",)
+    o("""await page.fill('[name=parol]', arg); await page.fill('[name=parol2]', 'boshqa-uzun-parol');
+         await page.click('button')""", PAROL)
+    o.kor("Ikkala parol bir xil emas")
+    o("await page.fill('[name=parol]', arg); await page.fill('[name=parol2]', arg); await page.click('button')", PAROL)
+    o.kor("Robot hali ulanmagan")
+    fayl = o("""const [d] = await Promise.all([page.waitForEvent('download'),
+                    page.getByRole('link', {name: 'sozlama.ini faylini yuklab olish'}).click()]);
+                return [d.suggestedFilename(), require('fs').readFileSync(await d.path(), 'utf8')]""")
+    assert fayl[0] == "sozlama.ini" and "kalit = " in fayl[1] and "manzil = http" in fayl[1]
+    assert "Ishga tushirish" not in o.matn()  # robot yo'q, tugma hech narsa qilmaydi
+
+
+def test_robot_ulanishi_bilan_yoriqnoma_oddiy_panelga_aylanadi(server, o, soxta):
+    o.kir(server.url)
+    o.kor("Robot hali ulanmagan")
+    soxta.send(status={"ts": int(time.time()), "state": "toxtatilgan", "running": False}, catalog=KATALOG)
+    o.yangila()
+    o.kor("To'xtatilgan")
+    o.kor("Ishga tushirish")
+
+
+# --- boshqarish -------------------------------------------------------------------------
+
+
+def test_ishga_tushirish_savdo_kuzatish_va_bittasini_yopish(m, o):
+    assert "To'xtatilgan" in o.matn("h1")
+    o.bos("Ishga tushirish")
+    o.kor("Robotga yuborildi")
+    m.qadam(1)
+    o.yangila()
+    assert o.matn("h1") == "Ishlayapti"
+    m.qadam(2)
+    m.qadam(12)
+    o.yangila()
+    ochiq = o.matn("#ochiq")
+    assert "EMA 50/200 + pullback" in ochiq and "BUY" in ochiq and "+" in ochiq
+    soni = len(m.mt5.sim.positions())
+    o.bos("Yopish", "[data-key=t1]")
+    o.kor("bozor narxida yopiladi", "dialog")
+    assert m.egasi.holat()["commands"] == []  # tasdiqlanmaguncha hech narsa yuborilmaydi
+    o.bos("Savdoni yopish", "dialog")
+    o.kor("Yopilyapti", "#ochiq")
+    m.qadam(13)
+    o.yangila()
+    o.kor("Savdo yopildi")
+    assert len(m.mt5.sim.positions()) < soni
+    o.bolim("Savdolar")
+    jurnal = o.matn("#yopilgan")
+    assert "Paneldan yopildi" in jurnal and "EMA 50/200 + pullback" in jurnal and "R" in jurnal
+
+
+def test_hammasini_yopish_avval_soraydi(m, o):
+    m.egasi.do("yurish", on=True)
+    for i in range(4):
+        m.qadam(i)
+    o.yangila()
+    o.bos("Hammasini yopish")
+    o.kor("Qo'lda ochgan savdolaringizga tegilmaydi", "dialog")
+    o.bos("Bekor qilish", "dialog")
+    m.qadam(5)
+    assert len(m.mt5.sim.positions()) >= 2 and m.egasi.holat()["commands"] == []
+    o.bos("Hammasini yopish")
+    o.bos("Hammasini yopish", "dialog")
+    o.kor("Robotga yuborildi")
+    m.qadam(6)
+    o.yangila()
+    assert m.mt5.sim.positions() == [] and o.matn("h1") == "To'xtatilgan"
+    o.kor("Hamma savdo yopildi")
+    o.kor("Ochiq savdo yo'q", "#ochiq")
+
+
+def test_toxtatish_ochiq_savdolarga_tegmaydi(m, o):
+    m.egasi.do("yurish", on=True)
+    for i in range(4):
+        m.qadam(i)
+    o.yangila()
+    o.bos("To'xtatish")
+    m.qadam(5)
+    o.yangila()
+    assert o.matn("h1") == "To'xtatilgan" and len(m.mt5.sim.positions()) >= 2
+    o.kor("Ochiq savdolar kuzatib boriladi")
+
+
+# --- sozlama ----------------------------------------------------------------------------
+
+
+def test_sozlama_saqlanadi_va_yozilayotgan_qiymat_ochib_ketmaydi(m, o):
+    o.bolim("Sozlama")
+    o("await page.getByLabel('Bir savdodagi risk').fill('1')")
+    m.qadam(1)
+    o.yangila()  # shu paytda robotdan yangi holat keldi
+    assert o("return await page.getByLabel('Bir savdodagi risk').inputValue()") == "1"
+    assert o("return await page.evaluate(() => document.activeElement.id)") == "risk_pct"
+    o.kor("1 ta o'zgarish saqlanmagan")
+    o.bos("Saqlash")
+    o.kor("Saqlandi")
+    m.qadam(2)
+    assert m.robot.engine.settings.risk_pct == 1.0 and m.robot.engine.settings.day_loss_pct == 3.0
+    o.yangila()
+    assert "saqlanmagan" not in o.matn()
+
+
+def test_notogri_sozlama_yuborilmaydi(m, o):
+    o.bolim("Sozlama")
+    for qiymat in ("5", "", "0"):
+        o("await page.getByLabel('Bir savdodagi risk').fill(arg)", qiymat)
+        o.kor("0.1 dan 2 gacha son yozing")
+        o.kor("Bir savdodagi risk: 0.1 dan 2 gacha", ".save")  # maydon ekrandan tashqarida bo'lishi mumkin
+        assert o("return await page.getByRole('button', {name: 'Saqlash', exact: true}).isDisabled()")
+    o.bos("Bekor qilish")
+    assert o("return await page.getByLabel('Bir savdodagi risk').inputValue()") == "0.5"
+    assert "saqlanmagan" not in o.matn()
+
+
+def test_robot_tuzatgan_sozlama_haqida_aytiladi(server, o, soxta):
+    izoh = ["Bir savdodagi risk: 9 chegaradan tashqarida, 2 qo'yildi"]
+    holat = {"ts": 1, "state": "toxtatilgan", "settings": {"version": None, "values": {}, "notes": izoh}}
+    soxta.send(status=holat, catalog=KATALOG)
+    o.kir(server.url)
+    o.bolim("Sozlama")
+    o.kor("9 chegaradan tashqarida, 2 qo'yildi")
+
+
+def test_parolni_almashtirish(m, o):
+    o.bolim("Sozlama")
+    o("""await page.getByLabel('Hozirgi parol').fill('xato-parol-123');
+         await page.getByLabel('Yangi parol').fill('yangi-uzun-parol')""")
+    o.kutilgan_xatolar = ("403",)
+    o.bos("Parolni almashtirish")
+    o.kor("Parol noto'g'ri")
+    o.kutilgan_xatolar = ()
+    o("await page.getByLabel('Hozirgi parol').fill(arg)", PAROL)
+    o.bos("Parolni almashtirish")
+    o.kor("Parol almashtirildi")
+    o.yangila()  # sessiya uzilib qolmaydi
+    assert m.egasi.login("yangi-uzun-parol").status == 303
+
+
+def test_robot_kalitini_almashtirish(m, o):
+    o.bolim("Sozlama")
+    o.bos("Yangi kalit yaratish")
+    o.kor("eski sozlama.ini ishlamay qoladi", "dialog")
+    o("await page.getByLabel('Panel paroli').fill(arg)", PAROL)
+    o.bos("Yangi kalit yaratish", "dialog")
+    o.kor("Yangi kalit yaratildi")
+    assert m.kalit not in m.egasi.get("api.php?q=sozlama_ini").text
+
+
+# --- strategiyalar -----------------------------------------------------------------------
+
+
+def test_strategiyani_topish_yoqish_va_filtr(m, o):
+    o.bolim("Strategiyalar")
+    assert o("return await page.locator('#strategiyalar li').count()") == 69
+    o("await page.getByRole('searchbox').fill('osiyo')")
+    topildi = o("return await page.locator('#strategiyalar li').count()")
+    assert 0 < topildi < 20
+    o("await page.getByRole('searchbox').fill('28')")
+    assert "28" in o.matn("#strategiyalar")
+    o("await page.getByRole('searchbox').fill('')")
+    o.bos("Yoqilgan", rol="radio")
+    assert o("return await page.locator('#strategiyalar li').count()") == 5
+    o("await page.locator('#s28').getByRole('checkbox', {name: 'M15'}).uncheck()")
+    o.kor("1 ta o'zgarish saqlanmagan")
+    o.bos("Saqlash")
+    o.kor("Saqlandi")
+    m.qadam(1)
+    o.yangila()
+    assert o("return await page.locator('#strategiyalar li').count()") == 4
+    assert "28:M15" not in m.robot.engine.settings.strategies and len(m.robot.engine.settings.strategies) == 4
+
+
+def test_strategiyani_sinash_va_natijasi(m, o):
+    o.bolim("Strategiyalar")
+    o("await page.locator('#s1').getByRole('button', {name: 'EMA 50/200 + pullback'}).click()")
+    o.kor("EMA50 EMA200 dan yuqorida", "#s1")
+    o.kor("Hali sinalmagan", "#s1")
+    o.bos("Tarixda sinash", "#s1")
+    o.kor("Robotga yuborildi")
+    m.qadam(1)
+    o.yangila()
+    assert "sham" in o.matn("#test") or "Hisoblanyapti" in o.matn("#test")
+    for _ in range(200):
+        m.robot.cycle()
+        if m.tester.progress and m.tester.progress["state"] == "tugadi":
+            break
+        time.sleep(0.05)
+    m.qadam(1)
+    o.yangila()
+    o.kor("Savdo kam", "#s1")
+    assert "2 tasi tugadi" in o.matn("#test")
+
+
+def test_sinov_hisoboti_ikki_davrni_ajratib_korsatadi(server, o, soxta):
+    kun = 1_700_000_000
+    yaxshi = {"trades": 80, "winrate": 45.0, "avg_r": 0.31, "profit_factor": 1.62, "total_r": 24.8, "drawdown_pct": 8.0}
+    yomon = {"trades": 40, "winrate": 30.0, "avg_r": -0.12, "profit_factor": 0.84, "total_r": -4.8, "drawdown_pct": 9.0}
+    hisobot = {"verdict": "otmadi", "why": "tekshiruv davrida o'rtacha natija -0.12R, foyda yo'q", "at": kun + 10**7,
+               "from": kun, "split": kun + 7 * 10**6, "to": kun + 10**7, "all": yaxshi, "first": yaxshi, "last": yomon,
+               "min_balance": 25_000, "result_pct": 8.0, "curve": [[kun + k * 10**6, k] for k in range(1, 11)]}
+    holat = {"ts": int(time.time()), "state": "toxtatilgan", "running": False,
+             "account": {"balance": 10_000, "equity": 10_000, "currency": "USD", "demo": True}}
+    soxta.send(status=holat, catalog=KATALOG)
+    soxta.send(status=holat, reports=[hisobot | {"key": "1:H1"}, hisobot | {"key": "JAMI", "verdict": "otdi", "why": ""}])
+    o.kir(server.url)
+    o.bolim("Strategiyalar")
+    o.kor("O'tdi", "#test")
+    assert "✕" in o.matn("#s1") and "✕" not in o.matn("#s28")
+    o("await page.locator('#s1 button').first().click()")
+    matn = o.matn("#s1")
+    assert "O'tmadi: tekshiruv davrida o'rtacha natija -0.12R" in matn
+    assert "Savdolar\t80\t40" in matn and "Foyda / zarar\t1.62\t0.84" in matn and "O'rtacha natija\t+0.31R\t-0.12R" in matn
+    assert "Kamida 25 000 $ balans kerak" in matn
+    o("await page.locator('#s1 .plot').focus(); await page.keyboard.press('ArrowLeft')")
+    assert "Tekshiruv" in o.matn(".tip")  # oxirgi nuqta ikkinchi davrda
+    o.bos("Sinovdan o'tgan", rol="radio")
+    assert o("return await page.locator('#strategiyalar li').count()") == 0
+
+
+# --- xabarlar va grafik --------------------------------------------------------------------
+
+
+def test_xabarlar_va_ularni_saralash(m, o):
+    o.bolim("Xabarlar")
+    o.kor("Robot ishga tushdi")
+    o.bos("Muammolar", rol="radio")
+    assert "Robot ishga tushdi" not in o.matn("#xabarlar")
+    o.kor("Muammo bo'lmagan", "#xabarlar")
+
+
+def test_natija_grafigi_va_uning_yozuvi(server, o, soxta):
+    kun = int(time.time()) // 86400 * 86400
+    qator = [[k, savdo(k, "yopildi", opened=kun + k * 3600, closed=kun + k * 3600 + 1800, result_usd=u, result_r=u / 50,
+                       reason="TP" if u > 0 else "SL")] for k, u in enumerate([100, -50, 75], 1)]
+    soxta.send(status={"ts": kun, "state": "ishlayapti", "running": True}, catalog=KATALOG)
+    soxta.send(status={"ts": kun, "state": "ishlayapti", "running": True}, trades=qator)
+    o.kir(server.url)
+    o.bolim("Savdolar")
+    o.kor("+125.00 $")
+    assert o("return await page.locator('#yopilgan tbody tr').count()") == 3
+    o("""const box = await page.locator('.chart .plot').boundingBox();
+         await page.mouse.move(box.x + box.width - 3, box.y + box.height / 2)""")
+    assert "+125.00 $" in o.matn(".tip")
+    o("await page.locator('.chart .plot').focus(); await page.keyboard.press('ArrowLeft')")
+    assert "+50.00 $" in o.matn(".tip")
+
+
+def test_kun_chizigi_sessiya_yangilik_va_taqiqni_aytadi(m, o):
+    o.kor("Osiyo", "#kun")
+    o.kor("Nyu-York", "#kun")
+    o("""const box = await page.locator('#kun .plot').boundingBox();
+         await page.mouse.move(box.x + 2, box.y + box.height / 2)""")
+    assert "spred keng" in o.matn(".tip")
+
+
+# --- yomon holatlar ----------------------------------------------------------------------------
+
+
+def test_robot_jim_bolib_qolsa(m, o):
+    with m.server.db() as db:
+        db.execute("UPDATE kv SET v = ? WHERE k = 'seen'", (json.dumps(int(time.time()) - 185),))
+    o.yangila()
+    assert o.matn("h1") == "Robot javob bermayapti"
+    o.kor("3 daqiqa oldin")
+    o.kor("SL va TP si brokerda turibdi")
+
+
+def test_panel_bilan_aloqa_uzilsa_oxirgi_malumot_qoladi(m, o):
+    o.kutilgan_xatolar = ("ERR_FAILED",)
+    o("await page.route(/api\\.php/, r => r.abort()); await page.evaluate(() => window.dispatchEvent(new Event('focus')))")
+    o.kor("Panel serveriga ulanib bo'lmadi")
+    assert "To'xtatilgan" in o.matn("h1")
+    o("await page.unroute(/api\\.php/)")
+    o.kutilgan_xatolar = ()
+    o.yangila()
+    assert "Panel serveriga ulanib bo'lmadi" not in o.matn()
+
+
+def test_sessiya_tugasa_kirish_sahifasiga_qaytadi(m, o):
+    with m.server.db() as db:
+        db.execute("DELETE FROM sessions")
+    o.kutilgan_xatolar = ("401",)
+    o("await page.evaluate(() => window.dispatchEvent(new Event('focus'))); await page.waitForSelector('[name=parol]')")
+    assert "Panelga kirish" in o.matn()
+
+
+def test_limit_va_muammo_sababi_katta_yoziladi(server, o, soxta):
+    soxta.send(status={"ts": 1, "state": "limit", "running": True,
+                       "reasons": ["Kunlik zarar limiti (3%) to'ldi, savdo ertaga davom etadi"]}, catalog=KATALOG)
+    o.kir(server.url)
+    assert o.matn("h1") == "Limit to'ldi"
+    o.kor("savdo ertaga davom etadi")
+    soxta.send(status={"ts": 1, "state": "xato", "running": True, "reasons": ["MT5 da AutoTrading o'chiq"]})
+    o.yangila()
+    assert o.matn("h1") == "Savdo qila olmayapti"
+    o.kor("AutoTrading o'chiq")
+
+
+def test_haqiqiy_pulli_hisob_ogohlantiriladi(server, o, soxta):
+    hisob = {"balance": 5000.0, "equity": 5000.0, "currency": "USD", "demo": False, "server": "Exness-MT5Real"}
+    soxta.send(status={"ts": 1, "state": "toxtatilgan", "account": hisob}, catalog=KATALOG)
+    o.kir(server.url)
+    o.kor("Haqiqiy pulli hisob")
+    o.bos("Ishga tushirish")
+    o.kor("haqiqiy pul bilan savdo qiladi", "dialog")
+    assert soxta.send(status={})["settings"]["running"] is False
+
+
+@pytest.mark.parametrize("holat", [
+    {}, {"state": "yoqilmoqda", "account": None, "price": None, "news": None, "test": None, "risk": None, "open": None},
+    {"state": "nomalum", "reasons": None, "settings": None, "day": None, "ts": None},
+])
+def test_yarim_holat_kelsa_ham_panel_ochiladi(server, o, soxta, holat):
+    """Robot bilan panel versiyasi farq qilishi mumkin. O.yubor sahifadagi har qanday xatoda yiqiladi."""
+    soxta.send(status=holat, catalog=KATALOG)
+    soxta.send(status=holat, trades=[[1, savdo(1)], [2, savdo(2, "kutmoqda", opened=None)]],
+               reports=[{"key": "1:H1", "verdict": "kam"}], events=[{"id": 1, "ts": 1, "level": "?", "text": "x"}])
+    o.kir(server.url)
+    for b in BOLIMLAR:
+        o.bolim(b)
+        o.yangila()
+
+
+def test_robot_yuborgan_matn_kod_bolib_ishlamaydi(server, o, soxta):
+    yomon = "<img src=x onerror=\"window.buzildi=1\"><script>window.buzildi=1</script>"
+    katalog = json.loads(json.dumps(KATALOG))
+    katalog["strategies"][0] |= {"name": yomon, "rule": yomon, "plan": yomon}
+    katalog["groups"]["A"] = katalog["fields"][0]["label"] = katalog["fields"][0]["hint"] = yomon
+    now = int(time.time())
+    holat = {"ts": now, "state": "xato", "running": True, "reasons": [yomon], "session": yomon,
+             "account": {"balance": 1, "equity": 1, "currency": yomon, "demo": True, "server": yomon},
+             "price": {"bid": 1, "ask": 2, "spread": 1, "symbol": yomon},
+             "day": {"from": now - 3600, "to": now + 3600, "sessions": [{"name": yomon, "from": now - 3600, "to": now}],
+                     "quiet": [{"from": now, "to": now + 60, "why": yomon}]},
+             "news": {"ready": True, "events": [{"ts": now + 600, "title": yomon}]},
+             "settings": {"version": None, "values": {}, "notes": [yomon]},
+             "test": {"state": "xato", "done": 0, "total": 1, "bars": 0, "text": yomon}}
+    soxta.send(status=holat, catalog=katalog)
+    yopilgan = savdo(2, "yopildi", closed=now, reason=yomon, note=yomon)
+    soxta.send(status=holat, trades=[[1, savdo(1, note=yomon)], [2, yopilgan]],
+               events=[{"id": 1, "ts": now, "level": "xato", "text": yomon}],
+               reports=[{"key": "1:H1", "verdict": "otmadi", "why": yomon}])
+    o.kir(server.url)
+    for b in BOLIMLAR:
+        o.bolim(b)
+        if b == "Strategiyalar":
+            o("await page.locator('#s1 button').first().click()")
+        o.yangila()
+        assert o("return await page.evaluate(() => [window.buzildi, document.images.length])") == [None, 0], b
+        assert "<img src=x" in o.matn() or b == "Savdolar", b
+
+
+# --- ko'rinish -----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("eni", [320, 360, 768])
+def test_telefonda_yon_tomonga_surilmaydi(tmp_path, brauzer, eni):
+    x = Muhit(tmp_path)
+    try:
+        x.egasi.do("yurish", on=True)
+        for i in (0, 1, 2, 3, 12):
+            x.qadam(i)
+        x.egasi.do("yop", savdo=1)
+        x.qadam(13)
+        brauzer.yangi(**TELEFON | {"viewport": {"width": eni, "height": 740}})
+        brauzer.kir(x.server.url)
+        for b in BOLIMLAR:
+            brauzer.bolim(b)
+            brauzer.yangila()
+            keng = brauzer("return await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)")
+            assert keng <= 0, (b, keng)
+            kichik = brauzer("""return await page.evaluate(() =>
+                [...document.querySelectorAll('button, nav a, input:not([type=checkbox], [type=radio])')]
+                .filter(e => e.checkVisibility() && e.getBoundingClientRect().height < 40)
+                .map(e => e.outerHTML.slice(0, 80)))""")
+            assert kichik == [], b  # barmoq bilan bosishga qulay
+    finally:
+        x.server.stop()
+
+
+def test_klaviatura_bilan_boshqarish(m, o):
+    m.egasi.do("yurish", on=True)
+    for i in range(4):
+        m.qadam(i)
+    o.yangila()
+    o("""await page.locator('#ochiq').getByRole('button', {name: 'Yopish'}).first().focus();
+         await page.keyboard.press('Enter')""")
+    o.kor("bozor narxida yopiladi", "dialog")
+    o("await page.keyboard.press('Escape')")
+    assert o("return await page.locator('dialog[open]').count()") == 0
+    assert o("return await page.evaluate(() => document.activeElement.textContent)") == "Yopish"
+
+
+def test_bolim_manzilda_qoladi(m, o):
+    o.bolim("Strategiyalar")
+    o("await page.reload(); await page.waitForSelector('#strategiyalar')")
+    o("await page.goBack(); await page.waitForSelector('#ochiq')")
+
+
+def test_robot_almashsa_eski_savdolar_ketadi(server, o, soxta):
+    soxta.send(status={"ts": 1, "state": "ishlayapti"}, catalog=KATALOG)
+    soxta.send(status={"ts": 1, "state": "ishlayapti"}, trades=[[1, savdo(1, tf="H4")]], events=[
+        {"id": 1, "ts": 1, "level": "savdo", "text": "eski xabar"}])
+    o.kir(server.url)
+    o.kor("H4", "#ochiq")
+    soxta.journal = "b" * 16
+    soxta.send(status={"ts": 1, "state": "ishlayapti"})
+    soxta.send(status={"ts": 1, "state": "ishlayapti"}, trades=[[1, savdo(1, tf="D1")]])
+    o.yangila()
+    o.kor("D1", "#ochiq")
+    assert "H4" not in o.matn("#ochiq") and "eski xabar" not in o.matn()

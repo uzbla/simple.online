@@ -90,13 +90,13 @@ def judge(first: Stats, last: Stats) -> tuple[str, str]:
         return "kam", f"{total} ta savdo chiqdi, xulosa uchun kamida {MIN_TRADES} ta kerak"
     if last.trades < MIN_LAST:
         return "kam", f"tekshiruv davrida {last.trades} ta savdo bor, kamida {MIN_LAST} ta kerak"
-    for name, s in (("asosiy", first), ("tekshiruv", last)):
+    for when, s in (("asosiy davrda", first), ("tekshiruv davrida", last)):
         if s.avg_r <= 0:
-            return "otmadi", f"{name} davrda o'rtacha natija {s.avg_r:+.2f}R, foyda yo'q"
+            return "otmadi", f"{when} o'rtacha natija {s.avg_r:+.2f}R, foyda yo'q"
         if s.profit_factor <= MIN_PF:
-            return "otmadi", f"{name} davrda foyda zarardan {s.profit_factor:.2f} barobar, {MIN_PF} dan katta bo'lishi kerak"
+            return "otmadi", f"{when} foyda zarardan {s.profit_factor:.2f} barobar, {MIN_PF} dan katta bo'lishi kerak"
         if s.drawdown_pct >= MAX_DRAWDOWN:
-            return "otmadi", f"{name} davrda hisob {s.drawdown_pct:.0f}% pasaygan, {MAX_DRAWDOWN:.0f}% dan kam bo'lishi kerak"
+            return "otmadi", f"{when} hisob {s.drawdown_pct:.0f}% pasaygan, {MAX_DRAWDOWN:.0f}% dan kam bo'lishi kerak"
     return "otdi", ""
 
 

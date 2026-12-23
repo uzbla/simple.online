@@ -78,8 +78,11 @@ class Calendar:
     def ready(self, now: int) -> bool:
         return self._week == _week(now)
 
-    def upcoming(self, now: int) -> list[dict]:
-        return [e for e in self.events if e["ts"] >= now] if self.ready(now) else []
+    def listing(self, day: dict) -> list[dict]:
+        """Panel uchun: shu savdo kuni va undan keyingi xabarlar. Taqvim bo'lmasa, odatiy vaqtlar."""
+        if self.ready(day["to"]):
+            return [e for e in self.events if e["ts"] >= day["from"]]
+        return [{"ts": t, "title": "Yangiliklar odatda shu vaqtda chiqadi"} for t in usual_news(day["to"])]
 
     def block(self, now: int, s: Settings) -> str | None:
         if not s.news_filter:

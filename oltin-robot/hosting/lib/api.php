@@ -85,7 +85,7 @@ function read_state(PDO $db, int $rev, int $event): array
         'event' => $events ? (int) end($events)['id'] : $event,
         'commands' => array_map(fn ($c) => ['id' => (int) $c['id'], 'name' => $c['name'], 'args' => json_decode($c['args']),
             'created' => (int) $c['created'], 'state' => $c['state'], 'result' => $c['result']], $commands),
-        'reports' => (int) rows($db, 'SELECT COALESCE(MAX(ts), 0) AS n FROM reports')[0]['n'],
+        'reports' => (int) rows($db, 'SELECT COALESCE(MAX(rowid), 0) AS n FROM reports')[0]['n'],
     ];
 }
 
@@ -190,8 +190,8 @@ function api_write(PDO $db, string $action, stdClass $in, string $token): void
         case 'parol':
             confirm_password($db, $in->eski ?? null);
             set_password($db, $in->yangi ?? null);
-            start_session($db);
-            break;
+            send_json(['ok' => true, 'csrf' => csrf(start_session($db))]); // eski sahifa ishlashda davom etsin
+            return;
         case 'kalit':
             confirm_password($db, $in->parol ?? null);
             kv_set($db, 'robot_key', bin2hex(random_bytes(32)));

@@ -56,6 +56,7 @@ def test_qollanma_mezoni(birinchi, oxirgi, pasayish, hukm):
     verdict, why = bt.judge(a, z)
     assert verdict == hukm
     assert (why == "") == (hukm == "otdi")
+    assert "tekshiruv davrda" not in why
 
 
 # --- yugurtirish -------------------------------------------------------------------

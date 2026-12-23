@@ -3,6 +3,7 @@ import json
 import pytest
 
 from oltin_robot.news import Calendar
+from oltin_robot.sessions import day_plan
 from oltin_robot.settings import Settings
 from yasash import utc
 
@@ -108,5 +109,17 @@ def test_xato_bolsa_eski_shu_haftalik_taqvim_qoladi():
     c, y = taqvim()
     y.javob = OSError()
     c.refresh(utc(2026, 1, 13, 1))
-    assert c.ready(CPI) and len(c.upcoming(utc(2026, 1, 13, 1))) == 2
-    assert c.upcoming(CPI + 1)[0]["title"] == "FOMC Statement"
+    assert c.ready(CPI) and len(c.listing(day_plan(utc(2026, 1, 13, 1)))) == 2
+
+
+def test_panel_uchun_royxat_shu_savdo_kunidan_boshlanadi():
+    """Bugun chiqib bo'lgan yangilik ham kun chizig'ida ko'rinadi, kechagisi ko'rinmaydi."""
+    c, _ = taqvim()
+    assert [e["title"] for e in c.listing(day_plan(CPI + 7200))] == ["CPI m/m", "FOMC Statement"]
+    assert [e["title"] for e in c.listing(day_plan(CPI + 86400))] == ["FOMC Statement"]
+
+
+def test_taqvim_bolmasa_royxatda_odatiy_vaqtlar():
+    c, _ = taqvim(OSError())
+    chorshanba = day_plan(utc(2026, 1, 13, 23, 30))  # savdo kuni chorshanba, UTC da hali seshanba
+    assert [e["ts"] for e in c.listing(chorshanba)] == [utc(2026, 1, 14, 13, 30), utc(2026, 1, 14, 19)]

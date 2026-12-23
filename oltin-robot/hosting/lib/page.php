@@ -75,7 +75,10 @@ function show_page(string $title, string $body): void
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
     <title>$title</title>
+    <meta name="theme-color" content="#14275a">
+    <link rel="icon" href="assets/icon.svg?v=$v">
     <link rel="stylesheet" href="assets/app.css?v=$v">
+    <script src="assets/ui.js?v=$v" defer></script>
     <script src="assets/app.js?v=$v" defer></script>
     </head>
     $body
@@ -103,7 +106,7 @@ function show_password_form(bool $new, string $error): void
     <input type="hidden" name="amal" value="$action">
     <label>Parol<input type="password" name="parol" required autofocus $first></label>
     $second
-    <button class="primary">$button</button>
+    <button>$button</button>
     </form>
     </main>
     </body>

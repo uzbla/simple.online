@@ -217,12 +217,13 @@ function send_cookie(string $value, int $expires): void
     ]);
 }
 
-function start_session(PDO $db): void
+function start_session(PDO $db): string
 {
     $token = bin2hex(random_bytes(32));
     run($db, 'DELETE FROM sessions WHERE seen < ?', [time() - SESSION_LIFE]);
     run($db, 'INSERT INTO sessions VALUES (?, ?)', [hash('sha256', $token), time()]);
     send_cookie($token, time() + SESSION_LIFE);
+    return $token;
 }
 
 /** Kirgan odamning belgisi yoki null. Bazada faqat xeshi turadi. */

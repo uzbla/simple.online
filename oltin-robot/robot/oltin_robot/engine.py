@@ -225,8 +225,9 @@ class Engine:
             t.state = "ochiq"
             if was != "ochiq":
                 tp = t.tp1 if t.tp1 is not None else t.tp
+                target = "yo'q" if tp is None else f"{tp:.2f}"
                 self.store.log("savdo", f"{t.title} ochildi: {t.lots:g} lot, kirish {t.entry:.2f}, SL {t.sl:.2f}, "
-                               f"TP {'yo`q' if tp is None else f'{tp:.2f}'}, risk {t.risk_usd:.2f}$ ({t.risk_pct:.2f}%)", now)
+                               f"TP {target}, risk {t.risk_usd:.2f}$ ({t.risk_pct:.2f}%)", now)
         elif "kutmoqda" in states:
             t.state = "kutmoqda"
         elif "yopildi" in states:

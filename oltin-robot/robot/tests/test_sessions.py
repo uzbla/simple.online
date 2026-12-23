@@ -85,3 +85,45 @@ def test_sessiya_nomi():
     assert s.session_name(utc(2026, 1, 14, 14)) == "London + Nyu-York"
     assert s.session_name(utc(2026, 1, 14, 19)) == "Nyu-York"
     assert s.session_name(utc(2026, 1, 17, 12)) == "Bozor yopiq"
+
+
+# --- panel uchun savdo kuni ---------------------------------------------------------
+
+
+def kun(*vaqt):
+    return s.day_plan(utc(*vaqt))
+
+
+def test_qishda_savdo_kuni_va_sessiyalar():
+    d = kun(2026, 1, 14, 10)  # chorshanba
+    assert (d["from"], d["to"]) == (utc(2026, 1, 13, 23), utc(2026, 1, 14, 22))
+    assert [(x["name"], x["from"], x["to"]) for x in d["sessions"]] == [
+        ("Osiyo", utc(2026, 1, 13, 23), utc(2026, 1, 14, 8)),
+        ("London", utc(2026, 1, 14, 8), utc(2026, 1, 14, 17)),
+        ("Nyu-York", utc(2026, 1, 14, 13), utc(2026, 1, 14, 22))]
+
+
+def test_yozda_hammasi_bir_soat_oldin():
+    d = kun(2026, 7, 15, 10)
+    assert (d["from"], d["to"]) == (utc(2026, 7, 14, 22), utc(2026, 7, 15, 21))
+    assert [x["from"] for x in d["sessions"]] == [utc(2026, 7, 14, 22), utc(2026, 7, 15, 7), utc(2026, 7, 15, 12)]
+
+
+def test_tanaffusda_va_dam_olish_kunida_keyingi_savdo_kuni():
+    assert kun(2026, 1, 14, 22, 30)["from"] == utc(2026, 1, 14, 23)  # tanaffus ichida: ertangi kun
+    for t in ((2026, 1, 16, 22, 5), (2026, 1, 17, 12), (2026, 1, 18, 12)):  # juma kechqurun, shanba, yakshanba
+        assert (kun(*t)["from"], kun(*t)["to"]) == (utc(2026, 1, 18, 23), utc(2026, 1, 19, 22))
+
+
+@pytest.mark.parametrize("bosh", [utc(2026, 1, 12, 0), utc(2026, 7, 13, 0), utc(2026, 3, 8, 0), utc(2026, 3, 27, 0)])
+def test_kun_rejasi_savdo_qoidalariga_mos(bosh):
+    """Paneldagi chiziq robotning haqiqiy qoidalaridan farq qilmasin: har 5 daqiqada solishtiriladi."""
+    for t in range(bosh, bosh + 7 * 86400, 300):
+        if not s.market_open(t):
+            continue
+        d = s.day_plan(t)
+        assert d["from"] <= t < d["to"]
+        taqiq = [x["why"] for x in d["quiet"] if x["from"] <= t < x["to"]]
+        assert bool(taqiq) == (s.entry_block(t) is not None), t
+        ochiq = [x["name"] for x in d["sessions"] if x["from"] <= t < x["to"]]
+        assert " + ".join(x for x in ochiq if x != "Osiyo") == s.session_name(t).replace("Osiyo", "") and ochiq, t

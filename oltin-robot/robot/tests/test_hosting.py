@@ -265,9 +265,12 @@ def test_test_buyrugi(egasi, robot):
     assert egasi.do("nomalum").status == 400
     (c,) = robot.send(status={})["commands"]
     assert c["args"] == {"kalitlar": ["1:H1", "28:M15"]}
-    robot.send(status={}, reports=[{"key": "1:H1", "verdict": "otdi", "all": {"trades": 120}}])
-    robot.send(status={}, reports=[{"key": "1:H1", "verdict": "kam", "all": {"trades": 20}}])
-    (h,) = egasi.get("api.php?q=hisobot").json["reports"]
+    versiya = [egasi.holat()["reports"]]
+    for key, verdict in (("1:H1", "otdi"), ("1:H1", "kam"), ("1:H4", "kam")):
+        robot.send(status={}, reports=[{"key": key, "verdict": verdict, "all": {"trades": 20}}])
+        versiya.append(egasi.holat()["reports"])
+    assert versiya == sorted(set(versiya))  # bir soniya ichida kelgan bo'lsa ham brauzer yangisini oladi
+    h = next(x for x in egasi.get("api.php?q=hisobot").json["reports"] if x["key"] == "1:H1")
     assert h["verdict"] == "kam" and h["at"] > 0
 
 
